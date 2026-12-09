@@ -710,22 +710,26 @@ test('live depth data falls back to a real exchange and fails without inventing 
         const requestUrl = String(url);
         requestedUrls.push(requestUrl);
         if (requestUrl.includes('binance.vision')) return Response.json({ error: 'unavailable' });
-        if (requestUrl.includes('orderbook')) {
-            return Response.json({
+        if (requestUrl.includes('/api/market/kucoin/orderbook')) {
+            return Response.json({ success: true, data: {
                 code: '200000',
                 data: { bids: [['99', '2']], asks: [['101', '3']] }
-            });
+            } });
         }
-        return Response.json({
-            code: '200000',
-            data: [{ price: '101', size: '0.25', time: 1700000000000000, side: 'buy' }]
-        });
+        if (requestUrl.includes('/api/market/kucoin/trades')) {
+            return Response.json({ success: true, data: {
+                code: '200000',
+                data: [{ price: '101', size: '0.25', time: 1700000000000000, side: 'buy' }]
+            } });
+        }
+        return Response.json({ error: 'unexpected request' }, { status: 404 });
     };
 
     try {
         const snapshot = await fetchMarketDepth({ symbol: 'BTCUSDT', marketDataProvider: 'binance' });
         assert.equal(snapshot.provider, 'kucoin');
         assert.match(requestedUrls[1], /symbol=BTC-USDT/);
+        assert.ok(requestedUrls.every(url => !url.includes('api.kucoin.com')));
         assert.equal(snapshot.recentTrades[0].side, 'buy');
 
         globalThis.fetch = async () => Response.json({ error: 'unavailable' });

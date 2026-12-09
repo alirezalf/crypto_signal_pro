@@ -265,11 +265,7 @@ const providerOrderBookUrl = (provider: DepthProvider, symbol: string): string =
     if (provider === 'bybit') {
         return `https://api.bybit.com/v5/market/orderbook?category=spot&symbol=${encodeURIComponent(symbol)}&limit=50`;
     }
-    const quote = ['USDT', 'USDC', 'BTC', 'ETH', 'USD'].find(candidate => symbol.endsWith(candidate));
-    const kucoinSymbol = quote && symbol.length > quote.length
-        ? `${symbol.slice(0, -quote.length)}-${quote}`
-        : symbol;
-    return `https://api.kucoin.com/api/v3/market/orderbook/level2_20?symbol=${encodeURIComponent(kucoinSymbol)}`;
+    return `https://api.kucoin.com/api/v3/market/orderbook/level2_20?symbol=${encodeURIComponent(toKucoinSymbol(symbol))}`;
 };
 
 const providerRecentTradesUrl = (provider: DepthProvider, symbol: string): string => {
@@ -279,11 +275,42 @@ const providerRecentTradesUrl = (provider: DepthProvider, symbol: string): strin
     if (provider === 'bybit') {
         return `https://api.bybit.com/v5/market/recent-trade?category=spot&symbol=${encodeURIComponent(symbol)}&limit=30`;
     }
+    return `https://api.kucoin.com/api/v1/market/histories?symbol=${encodeURIComponent(toKucoinSymbol(symbol))}`;
+};
+
+const toKucoinSymbol = (symbol: string) => {
     const quote = ['USDT', 'USDC', 'BTC', 'ETH', 'USD'].find(candidate => symbol.endsWith(candidate));
-    const kucoinSymbol = quote && symbol.length > quote.length
+    return quote && symbol.length > quote.length
         ? `${symbol.slice(0, -quote.length)}-${quote}`
         : symbol;
-    return `https://api.kucoin.com/api/v1/market/histories?symbol=${encodeURIComponent(kucoinSymbol)}`;
+};
+
+const fetchKucoinMarketResource = async (
+    resource: 'orderbook' | 'trades',
+    symbol: string
+): Promise<unknown> => {
+    const response = await fetch(
+        `/api/market/kucoin/${resource}?symbol=${encodeURIComponent(toKucoinSymbol(symbol))}`,
+        { cache: 'no-store' }
+    );
+    let payload: unknown;
+    try {
+        payload = await response.json();
+    } catch {
+        if (!response.ok) throw new Error(`KuCoin ${resource} proxy returned HTTP ${response.status}`);
+        throw new Error(`KuCoin ${resource} proxy returned invalid JSON`);
+    }
+    if (!response.ok) {
+        const message = payload && typeof payload === 'object' && 'error' in payload
+            && typeof payload.error === 'string'
+            ? payload.error
+            : `KuCoin ${resource} proxy returned HTTP ${response.status}`;
+        throw new Error(message);
+    }
+    if (!payload || typeof payload !== 'object' || !('data' in payload)) {
+        throw new Error(`KuCoin ${resource} proxy returned invalid data`);
+    }
+    return payload.data;
 };
 
 const parseProviderDepth = (response: unknown, provider: DepthProvider) => {
@@ -331,7 +358,9 @@ export const fetchMarketDepth = async (
     const failures: string[] = [];
     for (const provider of providers) {
         try {
-            const response = await fetchWithRetry(providerOrderBookUrl(provider, symbol), 0, 4000, false, 'no-store');
+            const response = provider === 'kucoin'
+                ? await fetchKucoinMarketResource('orderbook', symbol)
+                : await fetchWithRetry(providerOrderBookUrl(provider, symbol), 0, 4000, false, 'no-store');
             const { asks, bids } = parseProviderDepth(response, provider);
             if (asks.length === 0 || bids.length === 0) {
                 throw new Error('The exchange returned an empty or invalid order book');
@@ -344,7 +373,9 @@ export const fetchMarketDepth = async (
 
             let recentTrades: RecentTrade[] = [];
             try {
-                const tradeResponse = await fetchWithRetry(providerRecentTradesUrl(provider, symbol), 0, 4000, false, 'no-store');
+                const tradeResponse = provider === 'kucoin'
+                    ? await fetchKucoinMarketResource('trades', symbol)
+                    : await fetchWithRetry(providerRecentTradesUrl(provider, symbol), 0, 4000, false, 'no-store');
                 const records = provider === 'binance'
                     ? tradeResponse
                     : provider === 'bybit'

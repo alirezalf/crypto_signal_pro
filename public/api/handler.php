@@ -435,9 +435,95 @@ function fetchEconomicCalendar(): array
     return $payload;
 }
 
+function fetchKucoinMarketResource(string $resource, string $symbol): array
+{
+    if (!in_array($resource, ['orderbook', 'trades'], true)
+        || preg_match('/^[A-Z0-9]{1,20}-[A-Z0-9]{1,12}$/D', $symbol) !== 1) {
+        throw new ApiError(400, 'Invalid KuCoin market request');
+    }
+
+    $endpoint = $resource === 'orderbook'
+        ? '/api/v3/market/orderbook/level2_20?symbol=' . rawurlencode($symbol)
+        : '/api/v1/market/histories?symbol=' . rawurlencode($symbol);
+    $url = 'https://api.kucoin.com' . $endpoint;
+    $payloadText = false;
+    $status = 0;
+
+    if (function_exists('curl_init')) {
+        $curl = curl_init($url);
+        if ($curl === false) {
+            throw new ApiError(502, 'KuCoin market data provider is unreachable');
+        }
+        curl_setopt_array($curl, [
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_CONNECTTIMEOUT => 4,
+            CURLOPT_TIMEOUT => 8,
+            CURLOPT_HTTPHEADER => ['Accept: application/json', 'Cache-Control: no-cache'],
+            CURLOPT_USERAGENT => 'CryptoSignalPro/1.0'
+        ]);
+        $payloadText = curl_exec($curl);
+        $status = (int) curl_getinfo($curl, CURLINFO_RESPONSE_CODE);
+        $curlError = curl_error($curl);
+        curl_close($curl);
+        if ($payloadText === false) {
+            error_log('CryptoSignal KuCoin ' . $resource . ' request failed: ' . $curlError);
+            throw new ApiError(502, 'KuCoin market data provider is unreachable');
+        }
+    } else {
+        $context = stream_context_create([
+            'http' => [
+                'method' => 'GET',
+                'timeout' => 8,
+                'ignore_errors' => true,
+                'header' => "Accept: application/json\r\nCache-Control: no-cache\r\nUser-Agent: CryptoSignalPro/1.0\r\n"
+            ]
+        ]);
+        set_error_handler(static function ($severity, $message) {
+            throw new ErrorException($message, 0, $severity);
+        });
+        try {
+            $payloadText = file_get_contents($url, false, $context);
+            $responseHeaders = $http_response_header ?? [];
+        } catch (Throwable $error) {
+            error_log('CryptoSignal KuCoin ' . $resource . ' request failed: ' . $error->getMessage());
+            throw new ApiError(502, 'KuCoin market data provider is unreachable');
+        } finally {
+            restore_error_handler();
+        }
+        foreach ($responseHeaders as $header) {
+            if (preg_match('/^HTTP\/\S+\s+(\d{3})/', $header, $matches) === 1) {
+                $status = (int) $matches[1];
+            }
+        }
+    }
+
+    if (!is_string($payloadText) || $status < 200 || $status >= 300) {
+        throw new ApiError(
+            502,
+            $status > 0
+                ? 'KuCoin ' . $resource . ' provider returned HTTP ' . $status
+                : 'KuCoin market data provider is unreachable'
+        );
+    }
+
+    try {
+        $payload = json_decode($payloadText, true, 512, JSON_THROW_ON_ERROR);
+    } catch (JsonException $error) {
+        throw new ApiError(502, 'KuCoin market data provider returned invalid data');
+    }
+    if (!is_array($payload)) {
+        throw new ApiError(502, 'KuCoin market data provider returned invalid data');
+    }
+    return $payload;
+}
+
 function runApi(): void
 {
-    $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
+    $requestedMethod = $_SERVER['REQUEST_METHOD'] ?? 'GET';
+    $methodOverride = $_SERVER['HTTP_X_HTTP_METHOD_OVERRIDE'] ?? '';
+    $method = $requestedMethod === 'POST' && in_array($methodOverride, ['PUT', 'PATCH'], true)
+        ? $methodOverride
+        : $requestedMethod;
     if ($method === 'OPTIONS') {
         http_response_code(204);
         header('Cache-Control: no-store');
@@ -491,6 +577,13 @@ function runApi(): void
 
     if ($path === '/api/market/economic-calendar' && $method === 'GET') {
         sendJson(200, ['success' => true, 'data' => fetchEconomicCalendar()]);
+    }
+
+    if (in_array($path, ['/api/market/kucoin/orderbook', '/api/market/kucoin/trades'], true)
+        && $method === 'GET') {
+        $resource = basename($path);
+        $symbol = is_string($_GET['symbol'] ?? null) ? $_GET['symbol'] : '';
+        sendJson(200, ['success' => true, 'data' => fetchKucoinMarketResource($resource, $symbol)]);
     }
 
     if ($path === '/api/auth/login' && $method === 'POST') {

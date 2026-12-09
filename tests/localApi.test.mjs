@@ -91,6 +91,27 @@ test('reports economic calendar upstream HTTP failures without returning substit
     assert.equal(body.error, 'Economic calendar provider returned HTTP 503');
 });
 
+test('proxies only the supported KuCoin public market resources with validated symbols', async () => {
+    upstreamFetch = async url => {
+        assert.equal(
+            url,
+            'https://api.kucoin.com/api/v3/market/orderbook/level2_20?symbol=BTC-USDT'
+        );
+        return Response.json({ code: '200000', data: { asks: [['101', '1']], bids: [['99', '2']] } });
+    };
+
+    const { response, body } = await request('/api/market/kucoin/orderbook?symbol=BTC-USDT');
+    assert.equal(response.status, 200);
+    assert.deepEqual(body.data, {
+        code: '200000',
+        data: { asks: [['101', '1']], bids: [['99', '2']] }
+    });
+
+    const invalidSymbol = await request('/api/market/kucoin/orderbook?symbol=BTC-USDT%26url%3Dhttp%3A%2F%2Flocalhost');
+    assert.equal(invalidSymbol.response.status, 400);
+    assert.equal(invalidSymbol.body.error, 'Invalid KuCoin market symbol');
+});
+
 test('requires a one-time initial admin setup and authenticates that account', async () => {
     const status = await request('/api/auth/setup-status');
     assert.equal(status.body.setupRequired, true);
@@ -205,6 +226,35 @@ test('requires authentication and scopes persisted app data by user', async () =
         token: userToken
     });
     assert.equal(forbiddenAdminAction.response.status, 403);
+});
+
+test('accepts POST method overrides for shared-host storage writes', async () => {
+    const setup = await request('/api/auth/setup', json('POST', {
+        username: 'admin-one',
+        password: 'secure passphrase'
+    }));
+    const token = setup.body.user.token;
+    await request('/api/storage/signals', {
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/json',
+            'X-HTTP-Method-Override': 'PUT'
+        },
+        body: JSON.stringify({ value: [{ id: 'signal-one' }] }),
+        token
+    });
+    await request('/api/storage/app_ui', {
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/json',
+            'X-HTTP-Method-Override': 'PATCH'
+        },
+        body: JSON.stringify({ field: 'activeTabs', value: ['BTCUSDT'] }),
+        token
+    });
+
+    assert.deepEqual((await request('/api/storage/signals', { token })).body.data, [{ id: 'signal-one' }]);
+    assert.deepEqual((await request('/api/storage/app_ui', { token })).body.data, { activeTabs: ['BTCUSDT'] });
 });
 
 test('stores forecasts and internal learning data in authenticated local SQLite storage', async () => {

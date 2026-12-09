@@ -137,6 +137,35 @@ const fetchEconomicCalendar = async (fetchImpl) => {
     return payload;
 };
 
+const fetchKucoinMarketResource = async (fetchImpl, resource, symbol) => {
+    if (!/^[A-Z0-9]{1,20}-[A-Z0-9]{1,12}$/.test(symbol)) {
+        throw new ApiError(400, 'Invalid KuCoin market symbol');
+    }
+    const endpoint = resource === 'orderbook'
+        ? `/api/v3/market/orderbook/level2_20?symbol=${encodeURIComponent(symbol)}`
+        : `/api/v1/market/histories?symbol=${encodeURIComponent(symbol)}`;
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 8000);
+    let payload;
+    try {
+        const response = await fetchImpl(`https://api.kucoin.com${endpoint}`, {
+            signal: controller.signal,
+            headers: { Accept: 'application/json', 'Cache-Control': 'no-cache' }
+        });
+        if (!response.ok) throw new ApiError(502, `KuCoin ${resource} provider returned HTTP ${response.status}`);
+        payload = await response.json();
+    } catch (error) {
+        if (error instanceof ApiError) throw error;
+        throw new ApiError(502, `KuCoin ${resource} data provider is unreachable`);
+    } finally {
+        clearTimeout(timeout);
+    }
+    if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+        throw new ApiError(502, `KuCoin ${resource} provider returned invalid data`);
+    }
+    return payload;
+};
+
 export const createLocalDatabase = (databasePath) => {
     const database = new DatabaseSync(databasePath);
     database.exec(`
@@ -210,7 +239,12 @@ export const createLocalApi = (database, fetchImpl = fetch) => {
         try {
             const url = new URL(request.url, 'http://localhost');
             const path = url.pathname;
-            const method = request.method ?? 'GET';
+            const requestedMethod = request.method ?? 'GET';
+            const methodOverride = request.headers['x-http-method-override'];
+            const method = requestedMethod === 'POST' &&
+                (methodOverride === 'PUT' || methodOverride === 'PATCH')
+                ? methodOverride
+                : requestedMethod;
 
             if (path === '/api/health' && method === 'GET') {
                 sendJson(response, 200, { success: true, storage: 'SQLite' });
@@ -252,6 +286,18 @@ export const createLocalApi = (database, fetchImpl = fetch) => {
 
             if (path === '/api/market/economic-calendar' && method === 'GET') {
                 const data = await fetchEconomicCalendar(fetchImpl);
+                sendJson(response, 200, { success: true, data });
+                return;
+            }
+
+            const kucoinResource = path === '/api/market/kucoin/orderbook'
+                ? 'orderbook'
+                : path === '/api/market/kucoin/trades'
+                    ? 'trades'
+                    : null;
+            if (kucoinResource && method === 'GET') {
+                const symbol = url.searchParams.get('symbol') ?? '';
+                const data = await fetchKucoinMarketResource(fetchImpl, kucoinResource, symbol);
                 sendJson(response, 200, { success: true, data });
                 return;
             }

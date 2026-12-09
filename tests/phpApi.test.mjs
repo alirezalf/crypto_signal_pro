@@ -72,10 +72,11 @@ test('PHP shared-host API preserves authenticated local API behavior', {
 
     await waitForServer(server, baseUrl);
 
-    const request = async (route, { method = 'GET', body, token, status = 200 } = {}) => {
+    const request = async (route, { method = 'GET', body, token, methodOverride, status = 200 } = {}) => {
         const headers = {};
         if (body !== undefined) headers['Content-Type'] = 'application/json';
         if (token) headers.Authorization = `Bearer ${token}`;
+        if (methodOverride) headers['X-HTTP-Method-Override'] = methodOverride;
         const response = await fetch(`${baseUrl}${route}`, {
             method,
             headers,
@@ -106,18 +107,21 @@ test('PHP shared-host API preserves authenticated local API behavior', {
     });
     const memberToken = member.user.token;
     await request('/api/storage/app_config', {
-        method: 'PUT',
+        method: 'POST',
+        methodOverride: 'PUT',
         token: memberToken,
         body: { value: { marker: 'private' } }
     });
     assert.equal((await request('/api/storage/app_config', { token: adminToken })).data, null);
     await request('/api/storage/app_ui', {
-        method: 'PATCH',
+        method: 'POST',
+        methodOverride: 'PATCH',
         token: memberToken,
         body: { field: 'alertsEnabled', value: false }
     });
     await request('/api/storage/app_ui', {
-        method: 'PATCH',
+        method: 'POST',
+        methodOverride: 'PATCH',
         token: memberToken,
         body: {
             field: 'dashboardVisibility',

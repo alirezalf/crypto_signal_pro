@@ -19,6 +19,9 @@ export const requestLocalApi = async <T>(
     try {
         body = await response.json() as T & ApiErrorResponse;
     } catch {
+        if (!response.ok) {
+            throw new Error(`Local server request failed (${response.status})`);
+        }
         throw new Error(`Local server returned an invalid response (${response.status})`);
     }
     if (!response.ok) {

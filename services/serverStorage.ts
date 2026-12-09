@@ -56,7 +56,8 @@ const getStorage = async <T>(key: string) => {
 
 const putStorage = async (key: string, value: unknown) => {
     await requestLocalApi<{ success: boolean }>(`/api/storage/${key}`, {
-        method: 'PUT',
+        method: 'POST',
+        headers: { 'X-HTTP-Method-Override': 'PUT' },
         body: JSON.stringify({ value })
     });
 };
@@ -77,7 +78,8 @@ export const saveUIState = (ui: UIState) =>
 
 export const updateUIState = async (field: keyof UIState, value: UIState[keyof UIState]) => {
     await requestLocalApi<{ success: boolean }>('/api/storage/app_ui', {
-        method: 'PATCH',
+        method: 'POST',
+        headers: { 'X-HTTP-Method-Override': 'PATCH' },
         body: JSON.stringify({ field, value })
     });
 };
