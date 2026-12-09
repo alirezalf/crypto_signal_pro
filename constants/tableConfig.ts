@@ -1,0 +1,20 @@
+
+export const MARKET_TABLE_COLUMNS = [
+    { key: 'name', header: 'Asset', width: 'w-48', sortable: true, helpTerm: 'Asset', sticky: true },
+    { key: 'currentPrice', header: 'Price', width: 'w-24', sortable: true, helpTerm: 'Price' },
+    { key: 'prediction1d', header: '1D Pred', width: 'w-24', sortable: true, helpTerm: '1D Pred' }, 
+    { key: 'prediction1w', header: '7D Pred', width: 'w-24', sortable: true, helpTerm: '7D Pred' },
+    { key: 'change24h', header: '24h %', width: 'w-24', sortable: true, helpTerm: '24h %' },
+    { key: 'history', header: 'Trend (7d)', width: 'w-32', sortable: false, helpTerm: 'Trend (7d)' },
+    { key: 'technicalRating', header: 'Tech Signal', width: 'w-24', sortable: true, helpTerm: 'Tech Signal' },
+    { key: 'sentiment', header: 'Sentiment', width: 'w-24', sortable: true, helpTerm: 'Sentiment' },
+    { key: 'trend', header: 'Trend', width: 'w-24', sortable: true, helpTerm: 'Trend Status' },
+    { key: 'whaleActivity', header: 'Activity', width: 'w-24', sortable: true, helpTerm: 'Trading Activity' },
+    { key: 'vol24h', header: 'Vol 24h', width: 'w-24', sortable: true, helpTerm: 'Vol 24h' },
+    { key: 'marketCap', header: 'M. Cap', width: 'w-24', sortable: true, helpTerm: 'M. Cap' },
+    { key: 'fundamentalScore', header: 'Fund. Score', width: 'w-20', sortable: true, helpTerm: 'Fund. Score' },
+    { key: 'suitability', header: 'Suitability', width: 'w-24', sortable: true, helpTerm: 'Suitability' },
+    { key: 'nextSupport', header: 'Support', width: 'w-24', sortable: false, helpTerm: 'Support' },
+    { key: 'nextResistance', header: 'Resistance', width: 'w-24', sortable: false, helpTerm: 'Resistance' },
+    { key: 'athDistance', header: 'ATH Dist', width: 'w-20', sortable: true, helpTerm: 'ATH Dist' },
+];

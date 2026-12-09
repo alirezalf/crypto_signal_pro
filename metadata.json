@@ -1,0 +1,5 @@
+{
+  "name": "CryptoSignal Pro-20",
+  "description": "A professional cryptocurrency technical analysis and signaling dashboard featuring multi-tab charting, custom strategy builders (RSI, MACD, Ichimoku), and Telegram integration capabilities.",
+  "requestFramePermissions": []
+}

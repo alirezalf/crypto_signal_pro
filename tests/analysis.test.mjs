@@ -1,0 +1,1325 @@
+import assert from 'node:assert/strict';
+import { after, before, test } from 'node:test';
+import { createServer } from 'vite';
+
+let server;
+let evaluateStrategy;
+let runBacktest;
+let getSignalForCandle;
+let calculateTradeTargets;
+let isValidTradeSetup;
+let calculateRiskPlan;
+let calculateNetTargetProfit;
+let getBacktestCandles;
+let getSignalTransition;
+let hasReliableCandleHistory;
+let analyzeMarket;
+let getSignalTypeFromScore;
+let RiskCalculator;
+let OrderBook;
+let CoinListItem;
+let CoinTrendSparkline;
+let createStoredForecast;
+let getForecastId;
+let normalizeStoredForecast;
+let buildPredictionChartData;
+let withLearningEnabled;
+let resolveReviewedSignals;
+let getNextCandleTimestamp;
+let getForecastPointStatus;
+let createElement;
+let renderToStaticMarkup;
+let isEligibleMarketScanCoin;
+let hasCompatibleCandleTimeFrame;
+let evaluateMarketCoin;
+let fetchWithRetry;
+let fetchMarketData;
+let fetchMarketDepth;
+let fetchFearGreedIndex;
+let fetchVixIndex;
+let classifyVix;
+let buildDepthChartData;
+let GLOSSARY_DATA;
+let MARKET_TABLE_COLUMNS;
+let MarketStats;
+let AppLayout;
+let fetchCandleHistory;
+let fetchEconomicEvents;
+let StrategyType;
+let SignalType;
+let TimeFrame;
+
+before(async () => {
+    server = await createServer({
+        configFile: false,
+        optimizeDeps: { noDiscovery: true, entries: [] },
+        server: { middlewareMode: true, hmr: false },
+        appType: 'custom'
+    });
+
+    [{ evaluateStrategy }, { runBacktest, getBacktestCandles, getSignalForCandle }, { calculateTradeTargets, isValidTradeSetup }, { calculateRiskPlan, calculateNetTargetProfit },     { analyzeMarket, getSignalTypeFromScore }, { StrategyType, SignalType, TimeFrame }] = await Promise.all([
+        server.ssrLoadModule('/services/strategyAnalysis.ts'),
+        server.ssrLoadModule('/services/backtester.ts'),
+        server.ssrLoadModule('/services/tradeMath.ts'),
+        server.ssrLoadModule('/services/riskCalculator.ts'),
+        server.ssrLoadModule('/services/marketAnalyzer.ts'),
+        server.ssrLoadModule('/types/enums.ts')
+    ]);
+    ({
+        fetchWithRetry,
+        fetchMarketData,
+        fetchMarketDepth,
+        fetchFearGreedIndex,
+        fetchVixIndex,
+        classifyVix,
+        fetchCandleHistory,
+        fetchEconomicEvents
+    } =
+        await server.ssrLoadModule('/services/api.ts'));
+    ({ buildDepthChartData } = await server.ssrLoadModule('/components/DepthChart.tsx'));
+    ({ GLOSSARY_DATA } = await server.ssrLoadModule('/constants/glossary.ts'));
+    ({ MARKET_TABLE_COLUMNS } = await server.ssrLoadModule('/constants/tableConfig.ts'));
+    ({ default: MarketStats } = await server.ssrLoadModule('/components/sidebar/MarketStats.tsx'));
+    ({ default: AppLayout } = await server.ssrLoadModule('/components/layout/AppLayout.tsx'));
+    ({
+        createStoredForecast,
+        getForecastId,
+        getNextCandleTimestamp,
+        getForecastPointStatus,
+        normalizeStoredForecast
+    } =
+        await server.ssrLoadModule('/services/forecastEngine.ts'));
+    ({ buildPredictionChartData } =
+        await server.ssrLoadModule('/components/PredictionView.tsx'));
+    ({ withLearningEnabled, resolveReviewedSignals } =
+        await server.ssrLoadModule('/services/internalLearning.ts'));
+    ({ getSignalTransition } = await server.ssrLoadModule('/services/signalTracking.ts'));
+    ({ default: RiskCalculator } = await server.ssrLoadModule('/components/RiskCalculator.tsx'));
+    ({ default: OrderBook } = await server.ssrLoadModule('/components/OrderBook.tsx'));
+    ({ default: CoinListItem } = await server.ssrLoadModule('/components/sidebar/CoinListItem.tsx'));
+    ({ default: CoinTrendSparkline } =
+        await server.ssrLoadModule('/components/ui/CoinTrendSparkline.tsx'));
+    ({ createElement } = await import('react'));
+    ({ renderToStaticMarkup } = await import('react-dom/server'));
+    ({ hasReliableCandleHistory } = await server.ssrLoadModule('/services/marketDataQuality.ts'));
+    ({ isEligibleMarketScanCoin, hasCompatibleCandleTimeFrame, evaluateMarketCoin } =
+        await server.ssrLoadModule('/services/marketScanner.ts'));
+});
+
+after(async () => {
+    await server?.close();
+});
+
+test('signal score thresholds map signed totals to directional signal types', () => {
+    assert.equal(getSignalTypeFromScore(-80), SignalType.STRONG_SELL);
+    assert.equal(getSignalTypeFromScore(-30), SignalType.SELL);
+    assert.equal(getSignalTypeFromScore(-29), SignalType.NEUTRAL);
+    assert.equal(getSignalTypeFromScore(30), SignalType.BUY);
+    assert.equal(getSignalTypeFromScore(80), SignalType.STRONG_BUY);
+});
+
+const config = () => ({
+    rsiPeriod: 14,
+    rsiOverbought: 70,
+    rsiOversold: 30,
+    macdFast: 12,
+    macdSlow: 26,
+    macdSignal: 9,
+    riskRewardRatio: 4,
+    investmentAmount: 1000,
+    leverage: 10,
+    slippage: 0.05,
+    tradingFees: 0.1,
+    exchange: 'binance',
+    apiSource: 'REST',
+    backtestCandles: 300
+});
+
+const createCandles = (length = 220) => Array.from({ length }, (_, index) => {
+    const close = 100 + index * 0.1;
+    return {
+        time: String(index),
+        timestamp: index * 3_600_000,
+        open: close,
+        high: close + 1,
+        low: close - 1,
+        close,
+        volume: 100,
+        rsi: 25,
+        macd: 0,
+        signal: 0,
+        histogram: 0,
+        superTrend: close + 2,
+        superTrendDirection: 'Bearish',
+        atr: 1,
+        choppiness: 50,
+        ema50: close - 1,
+        ema200: close - 2
+    };
+});
+
+test('selected strategy uses its own signal logic', () => {
+    const candles = createCandles();
+    const rsi = evaluateStrategy(candles, config(), StrategyType.RSI);
+    const hybrid = evaluateStrategy(candles, config(), StrategyType.HYBRID);
+
+    assert.ok(rsi.score >= 30);
+    assert.ok(hybrid.score < 30);
+});
+
+test('Ichimoku backtests wait for the full indicator warm-up and live analysis reports the requirement', () => {
+    const candles = Array.from({ length: 78 }, (_, index) => {
+        const close = 100 + index;
+        return {
+            time: String(index),
+            timestamp: index * 60_000,
+            open: close,
+            high: close + 1,
+            low: close - 1,
+            close,
+            volume: 100,
+            tenkan: close,
+            kijun: close - 1,
+            kumoA: close - 2,
+            kumoB: close - 3
+        };
+    });
+
+    assert.equal(
+        getSignalForCandle(candles, 76, StrategyType.ICHIMOKU, config()).type,
+        SignalType.NEUTRAL
+    );
+    assert.equal(
+        getSignalForCandle(candles, 77, StrategyType.ICHIMOKU, config()).type,
+        SignalType.BUY
+    );
+    const insufficient = analyzeMarket(candles.slice(0, 77), config(), StrategyType.ICHIMOKU);
+    assert.equal(insufficient.type, SignalType.NEUTRAL);
+    assert.match(insufficient.reason[0], /requires at least 78 candles/i);
+});
+
+test('Ichimoku backtests begin evaluating signals after the 78-candle warm-up', () => {
+    const candles = Array.from({ length: 180 }, (_, index) => {
+        const close = 100 + index;
+        return {
+            time: String(index),
+            timestamp: index * 60_000,
+            open: close,
+            high: close + 1,
+            low: close - 1,
+            close,
+            volume: 100,
+            tenkan: close,
+            kijun: close - 1,
+            kumoA: close - 2,
+            kumoB: close - 3
+        };
+    });
+
+    const backtest = runBacktest(candles, StrategyType.ICHIMOKU, config());
+    assert.ok(backtest.totalTrades > 0);
+});
+
+test('analysis does not invent multi-timeframe data and classifies a confirmed trend', () => {
+    const candles = createCandles();
+    const result = analyzeMarket(candles, config(), StrategyType.RSI);
+    const strategyScore = evaluateStrategy(candles, config(), StrategyType.RSI).score;
+
+    assert.deepEqual(result.mtf, {
+        m15: 'Unavailable',
+        h1: 'Unavailable',
+        h4: 'Unavailable'
+    });
+    assert.equal(result.marketPhase, 'Markup');
+    assert.equal(result.strategyScore, strategyScore);
+    assert.equal(result.technicalScore, Math.round(Math.abs(strategyScore)));
+});
+
+test('estimated or simulated candles cannot produce a trade signal or backtest', () => {
+    const candles = createCandles();
+    candles[0].dataQuality = 'simulated';
+
+    const signal = analyzeMarket(candles, config(), StrategyType.RSI);
+    const backtest = runBacktest(candles, StrategyType.RSI, config());
+
+    assert.equal(signal.type, SignalType.NEUTRAL);
+    assert.match(signal.reason[0], /analysis disabled/i);
+    assert.equal(backtest.totalTrades, 0);
+});
+
+test('only non-empty candle histories without estimated or simulated data are reliable', () => {
+    const candles = createCandles();
+
+    assert.equal(hasReliableCandleHistory(candles), true);
+    assert.equal(hasReliableCandleHistory([]), false);
+    assert.equal(hasReliableCandleHistory([{ ...candles[0], dataQuality: 'estimated' }]), false);
+    assert.equal(hasReliableCandleHistory([{ ...candles[0], dataQuality: 'simulated' }]), false);
+    assert.equal(hasReliableCandleHistory([{ ...candles[0], high: candles[0].close - 1 }]), false);
+    assert.equal(hasReliableCandleHistory([{ ...candles[0], close: Number.NaN }]), false);
+});
+
+test('all-market scanner accepts only fresh live coins and matching real candle intervals', () => {
+    const now = Date.now();
+    const liveCoin = {
+        id: 'bitcoin',
+        symbol: 'BTCUSDT',
+        currentPrice: 100,
+        priceSource: 'live',
+        priceUpdatedAt: now
+    };
+    const candles = createCandles(220).map((candle, index) => ({
+        ...candle,
+        timestamp: now - (219 - index) * 3_600_000
+    }));
+
+    assert.equal(isEligibleMarketScanCoin(liveCoin), true);
+    assert.equal(isEligibleMarketScanCoin({ ...liveCoin, priceSource: 'mock' }), false);
+    assert.equal(isEligibleMarketScanCoin({ ...liveCoin, priceSource: undefined }), false);
+    assert.equal(isEligibleMarketScanCoin({ ...liveCoin, currentPrice: 0 }), false);
+    assert.equal(hasCompatibleCandleTimeFrame(candles, TimeFrame.H1), true);
+    assert.equal(hasCompatibleCandleTimeFrame(candles, TimeFrame.M15), false);
+
+    candles[0].dataQuality = 'simulated';
+    const evaluation = evaluateMarketCoin(
+        liveCoin,
+        candles,
+        config(),
+        StrategyType.RSI,
+        TimeFrame.H1,
+        undefined,
+        true,
+        now
+    );
+    assert.equal(evaluation.hasReliableData, false);
+    assert.equal(evaluation.candidate, null);
+    assert.equal(evaluation.autoSignal, null);
+});
+
+test('background scanner analysis can skip the expensive backtest', () => {
+    const result = analyzeMarket(
+        createCandles(),
+        config(),
+        StrategyType.RSI,
+        undefined,
+        { includeBacktest: false }
+    );
+
+    assert.equal(result.backtest.totalTrades, 0);
+    assert.deepEqual(result.backtest.trades, []);
+});
+
+test('stored prediction is reproducible and isolated by coin, strategy, and timeframe', () => {
+    const source = createCandles(60);
+    const before = structuredClone(source);
+    const signal = { type: SignalType.BUY, technicalScore: 72 };
+    const forecast = createStoredForecast(
+        'BTCUSDT',
+        'BTCUSDT',
+        StrategyType.RSI,
+        TimeFrame.H1,
+        source,
+        signal,
+        1234
+    );
+    const sameForecast = createStoredForecast(
+        'BTCUSDT',
+        'BTCUSDT',
+        StrategyType.RSI,
+        TimeFrame.H1,
+        source,
+        signal,
+        1234
+    );
+    const sellForecast = createStoredForecast(
+        'BTCUSDT',
+        'BTCUSDT',
+        StrategyType.RSI,
+        TimeFrame.H1,
+        source,
+        { type: SignalType.SELL, technicalScore: 72 },
+        1234
+    );
+
+    assert.equal(forecast.forecastPoints.length, 12);
+    assert.equal(forecast.modelVersion, 4);
+    assert.equal(forecast.forecastPoints[0].timestamp, source.at(-1).timestamp + 3_600_000);
+    assert.ok(forecast.forecastPoints.every(point =>
+        !('open' in point) && !('high' in point) && !('low' in point) && !('volume' in point)
+    ));
+    assert.ok(forecast.forecastPoints.every(point =>
+        point.uncertaintyLower < point.close && point.close < point.uncertaintyUpper
+    ));
+    assert.deepEqual(forecast.forecastPoints, sameForecast.forecastPoints);
+    assert.ok(forecast.forecastPoints[0].close > sellForecast.forecastPoints[0].close);
+    assert.ok(forecast.forecastPoints.at(-1).close > source.at(-1).close);
+    assert.ok(sellForecast.forecastPoints.at(-1).close < source.at(-1).close);
+    assert.deepEqual(forecast.signalSnapshot, {
+        type: SignalType.BUY,
+        technicalScore: 72,
+        strategyScore: 72
+    });
+
+    const neutralForecast = createStoredForecast(
+        'BTCUSDT',
+        'BTCUSDT',
+        StrategyType.RSI,
+        TimeFrame.H1,
+        source,
+        { type: SignalType.NEUTRAL, technicalScore: 0 },
+        1234
+    );
+    assert.ok(neutralForecast.forecastPoints.every(point => point.close === source.at(-1).close));
+    const neutralChartData = buildPredictionChartData(neutralForecast);
+    assert.ok(neutralChartData.every(point => point.projectedClose === undefined));
+    assert.ok(neutralForecast.forecastPoints.some(point =>
+        point.uncertaintyLower < point.close && point.close < point.uncertaintyUpper
+    ));
+    const weakBullishForecast = createStoredForecast(
+        'BTCUSDT',
+        'BTCUSDT',
+        StrategyType.RSI,
+        TimeFrame.H1,
+        source,
+        { type: SignalType.NEUTRAL, technicalScore: 29, strategyScore: 29 },
+        1234
+    );
+    const weakBearishForecast = createStoredForecast(
+        'BTCUSDT',
+        'BTCUSDT',
+        StrategyType.RSI,
+        TimeFrame.H1,
+        source,
+        { type: SignalType.NEUTRAL, technicalScore: 29, strategyScore: -29 },
+        1234
+    );
+    assert.ok(weakBullishForecast.forecastPoints.at(-1).close > source.at(-1).close);
+    assert.ok(weakBearishForecast.forecastPoints.at(-1).close < source.at(-1).close);
+    assert.ok(buildPredictionChartData(weakBullishForecast)
+        .some(point => point.projectedClose !== undefined));
+
+    const {
+        forecastPoints,
+        signalSnapshot: _signalSnapshot,
+        modelVersion: _modelVersion,
+        ...forecastMetadata
+    } = forecast;
+    const migratedForecast = normalizeStoredForecast({
+        ...forecastMetadata,
+        forecastCandles: forecastPoints.map(point => ({
+            ...point,
+            confidenceUpper: point.uncertaintyUpper,
+            confidenceLower: point.uncertaintyLower
+        }))
+    });
+    assert.deepEqual(migratedForecast.forecastPoints, forecastPoints);
+    assert.equal(migratedForecast.modelVersion, 1);
+    assert.equal(migratedForecast.signalSnapshot, null);
+    assert.equal('forecastCandles' in migratedForecast, false);
+
+    const firstPoint = forecast.forecastPoints[0];
+    const chartData = buildPredictionChartData({
+        ...forecast,
+        observations: [{
+            timestamp: firstPoint.timestamp,
+            actualClose: firstPoint.close * 1.01,
+            closeErrorPercent: 1
+        }]
+    });
+    assert.equal(chartData[0].projectedClose, undefined);
+    assert.equal(chartData[source.length - 1].projectedClose, source.at(-1).close);
+    assert.equal(chartData[source.length].projectedClose, firstPoint.close);
+    assert.equal(chartData[source.length].candleBody, undefined);
+    assert.equal(chartData[source.length].actualClose, firstPoint.close * 1.01);
+    assert.notEqual(getForecastId('BTCUSDT', StrategyType.RSI, TimeFrame.H1),
+        getForecastId('BTCUSDT', StrategyType.MACD, TimeFrame.H1));
+    assert.notEqual(getForecastId('BTCUSDT', StrategyType.RSI, TimeFrame.H1),
+        getForecastId('BTCUSDT', StrategyType.RSI, TimeFrame.H4));
+    assert.deepEqual(source, before);
+});
+
+test('forecast does not invent drift or uncertainty when historical returns are flat', () => {
+    const source = createCandles(60).map(candle => ({
+        ...candle,
+        open: 100,
+        high: 100,
+        low: 100,
+        close: 100
+    }));
+    const forecast = createStoredForecast(
+        'BTCUSDT',
+        'BTCUSDT',
+        StrategyType.RSI,
+        TimeFrame.H1,
+        source,
+        { type: SignalType.BUY, technicalScore: 72 },
+        1234
+    );
+
+    assert.ok(forecast.forecastPoints.every(point =>
+        point.close === 100 && point.uncertaintyLower === 100 && point.uncertaintyUpper === 100
+    ));
+    assert.ok(buildPredictionChartData(forecast).every(point => point.projectedClose === undefined));
+});
+
+test('forecast candle outcomes distinguish confirmed, failed, forming, upcoming, and missing data', () => {
+    const point = {
+        time: '',
+        timestamp: 0,
+        close: 100,
+        uncertaintyLower: 90,
+        uncertaintyUpper: 110
+    };
+
+    assert.equal(getForecastPointStatus(point, {
+        timestamp: 0,
+        actualClose: 110,
+        closeErrorPercent: 10
+    }, TimeFrame.H1, 0), 'confirmed');
+    assert.equal(getForecastPointStatus(point, {
+        timestamp: 0,
+        actualClose: 111,
+        closeErrorPercent: 11
+    }, TimeFrame.H1, 0), 'unconfirmed');
+    assert.equal(getForecastPointStatus(point, undefined, TimeFrame.H1, 1_000), 'forming');
+    assert.equal(getForecastPointStatus(
+        { ...point, timestamp: 10_000_000 },
+        undefined,
+        TimeFrame.H1,
+        1_000
+    ), 'upcoming');
+    assert.equal(getForecastPointStatus(point, undefined, TimeFrame.H1, 3_600_000), 'missing');
+});
+
+test('internal learning keeps its scenario suggestions separate and toggleable', () => {
+    const records = [
+        {
+            signalId: 'one', coinId: 'BTCUSDT', symbol: 'BTCUSDT', strategy: 'RSI',
+            timeFrame: TimeFrame.H1, direction: 'LONG', outcome: 'WIN',
+            result: 'TP3_HIT', realizedR: 2, closedAt: 100
+        },
+        {
+            signalId: 'two', coinId: 'BTCUSDT', symbol: 'BTCUSDT', strategy: 'RSI',
+            timeFrame: TimeFrame.H1, direction: 'SHORT', outcome: 'LOSS',
+            result: 'SL_HIT', realizedR: -1, closedAt: 200
+        }
+    ];
+    const initial = { enabled: false, history: records, experimentalScenarios: [] };
+    const enabled = withLearningEnabled(initial, true);
+    const disabled = withLearningEnabled(enabled, false);
+
+    assert.equal(enabled.experimentalScenarios.length, 1);
+    assert.equal(enabled.experimentalScenarios[0].sampleCount, 2);
+    assert.equal(enabled.experimentalScenarios[0].winRate, 50);
+    assert.equal(enabled.experimentalScenarios[0].averageR, 0.5);
+    assert.equal(enabled.experimentalScenarios[0].confidenceAdjustment, 1);
+    assert.equal(disabled.enabled, false);
+    assert.deepEqual(disabled.experimentalScenarios, enabled.experimentalScenarios);
+});
+
+test('reviewed signals are compared only with later closed candles and resolve conservatively', () => {
+    const baseRecord = {
+        id: 'BTCUSDT::RSI::1h::1000',
+        coinId: 'BTCUSDT',
+        symbol: 'BTCUSDT',
+        strategy: 'RSI',
+        timeFrame: TimeFrame.H1,
+        direction: 'LONG',
+        entryPrice: 100,
+        stopLoss: 95,
+        takeProfit3: 110,
+        score: 80,
+        candleTimestamp: 1000,
+        reviewedAt: 1000,
+        outcome: 'PENDING'
+    };
+    const candles = [
+        { timestamp: 1000, low: 90, high: 120 },
+        { timestamp: 2000, low: 99, high: 111 },
+        { timestamp: 3000, low: 90, high: 111 }
+    ];
+    const result = resolveReviewedSignals([
+        baseRecord,
+        { ...baseRecord, id: 'ambiguous', takeProfit3: 200, direction: 'LONG' }
+    ], candles);
+
+    assert.equal(result[0].outcome, 'WIN');
+    assert.equal(result[0].exitPrice, 110);
+    assert.equal(result[0].realizedR, 2);
+    assert.equal(result[0].closedAt, 2000);
+    assert.equal(result[1].outcome, 'LOSS');
+    assert.equal(result[1].exitPrice, 95);
+    assert.equal(getNextCandleTimestamp(TimeFrame.MN1, Date.UTC(2026, 0, 1)), Date.UTC(2026, 1, 1));
+});
+
+test('public market list loads from the no-key Binance endpoint and is marked live', async () => {
+    const originalFetch = globalThis.fetch;
+    const requestedUrls = [];
+    globalThis.fetch = async url => {
+        requestedUrls.push(String(url));
+        return Response.json([{
+            symbol: 'BTCUSDT',
+            lastPrice: '65000',
+            priceChangePercent: '1.2',
+            quoteVolume: '1000000'
+        }]);
+    };
+
+    try {
+        const coins = await fetchMarketData({ ...config(), activeApiId: 'binance' });
+        assert.equal(coins.length, 1);
+        assert.equal(coins[0].symbol, 'BTCUSDT');
+        assert.equal(coins[0].priceSource, 'live');
+        assert.match(requestedUrls[0], /^https:\/\/data-api\.binance\.vision\//);
+    } finally {
+        globalThis.fetch = originalFetch;
+    }
+});
+
+test('KuCoin market data can be selected and normalized to the app market format', async () => {
+    const originalFetch = globalThis.fetch;
+    const requestedUrls = [];
+    globalThis.fetch = async url => {
+        requestedUrls.push(String(url));
+        return Response.json({
+            code: '200000',
+            data: {
+                ticker: [{
+                    symbol: 'BTC-USDT',
+                    last: '65000',
+                    changeRate: '0.012',
+                    volValue: '1000000'
+                }]
+            }
+        });
+    };
+
+    try {
+        const coins = await fetchMarketData({ ...config(), activeApiId: 'kucoin' });
+        assert.equal(coins.length, 1);
+        assert.equal(coins[0].symbol, 'BTCUSDT');
+        assert.equal(coins[0].change24h, 1.2);
+        assert.match(requestedUrls[0], /^https:\/\/api\.kucoin\.com\//);
+    } finally {
+        globalThis.fetch = originalFetch;
+    }
+});
+
+test('Bybit spot ticker data can be selected and normalized', async () => {
+    const originalFetch = globalThis.fetch;
+    const requestedUrls = [];
+    globalThis.fetch = async url => {
+        requestedUrls.push(String(url));
+        return Response.json({
+            retCode: 0,
+            result: {
+                list: [{
+                    symbol: 'ETHUSDT',
+                    lastPrice: '3000',
+                    price24hPcnt: '-0.025',
+                    turnover24h: '2500000'
+                }]
+            }
+        });
+    };
+
+    try {
+        const coins = await fetchMarketData({ ...config(), activeApiId: 'bybit' });
+        assert.equal(coins.length, 1);
+        assert.equal(coins[0].symbol, 'ETHUSDT');
+        assert.equal(coins[0].change24h, -2.5);
+        assert.match(requestedUrls[0], /^https:\/\/api\.bybit\.com\/v5\/market\/tickers/);
+    } finally {
+        globalThis.fetch = originalFetch;
+    }
+});
+
+test('CoinMarketCap keyless listings are accepted as aggregated live market data', async () => {
+    const originalFetch = globalThis.fetch;
+    const requestedUrls = [];
+    globalThis.fetch = async url => {
+        requestedUrls.push(String(url));
+        return Response.json({
+            status: { error_code: 0 },
+            data: [{
+                id: 1,
+                name: 'Bitcoin',
+                symbol: 'BTC',
+                quote: [{
+                    symbol: 'USD',
+                    price: 65000,
+                    percent_change_24h: 2,
+                    volume_24h: 1000000,
+                    market_cap: 1200000000000
+                }]
+            }]
+        });
+    };
+
+    try {
+        const coins = await fetchMarketData({ ...config(), activeApiId: 'coinmarketcap' });
+        assert.equal(coins.length, 1);
+        assert.equal(coins[0].symbol, 'BTCUSDT');
+        assert.equal(coins[0].currentPrice, 65000);
+        assert.equal(coins[0].marketCap, '1200.00B');
+        assert.equal(coins[0].marketDataProvider, 'coinmarketcap');
+        assert.match(requestedUrls[0], /public-api\/v3\/cryptocurrency\/listings\/latest/);
+    } finally {
+        globalThis.fetch = originalFetch;
+    }
+});
+
+test('live depth data normalizes Binance levels and aggressor trades', async () => {
+    const originalFetch = globalThis.fetch;
+    const requestedUrls = [];
+    const requestOptions = [];
+    globalThis.fetch = async (url, options) => {
+        requestedUrls.push(String(url));
+        requestOptions.push(options);
+        if (String(url).includes('/depth?')) {
+            return Response.json({
+                bids: [['65000', '2'], ['64999', '3']],
+                asks: [['65001', '1'], ['65002', '4']]
+            });
+        }
+        return Response.json([
+            { price: '65001', qty: '0.5', time: 1700000000000, isBuyerMaker: true },
+            { price: '65002', qty: '0.25', time: 1700000001000, isBuyerMaker: false }
+        ]);
+    };
+
+    try {
+        const snapshot = await fetchMarketDepth({ symbol: 'BTCUSDT', marketDataProvider: 'binance' });
+        assert.equal(snapshot.provider, 'binance');
+        assert.deepEqual(snapshot.bids.map(level => [level.price, level.total]), [[65000, 2], [64999, 5]]);
+        assert.deepEqual(snapshot.asks.map(level => [level.price, level.total]), [[65001, 1], [65002, 5]]);
+        assert.equal(snapshot.recentTrades.length, 2);
+        assert.equal(snapshot.recentTrades.find(trade => trade.price === 65001).side, 'sell');
+        assert.equal(snapshot.recentTrades.find(trade => trade.price === 65002).side, 'buy');
+        assert.equal(requestedUrls.length, 2);
+        assert.ok(requestOptions.every(options => options.cache === 'no-store'));
+        assert.match(requestedUrls[0], /api\/v3\/depth\?symbol=BTCUSDT/);
+    } finally {
+        globalThis.fetch = originalFetch;
+    }
+});
+
+test('live depth data falls back to a real exchange and fails without inventing levels', async () => {
+    const originalFetch = globalThis.fetch;
+    const requestedUrls = [];
+    globalThis.fetch = async url => {
+        const requestUrl = String(url);
+        requestedUrls.push(requestUrl);
+        if (requestUrl.includes('binance.vision')) return Response.json({ error: 'unavailable' });
+        if (requestUrl.includes('orderbook')) {
+            return Response.json({
+                code: '200000',
+                data: { bids: [['99', '2']], asks: [['101', '3']] }
+            });
+        }
+        return Response.json({
+            code: '200000',
+            data: [{ price: '101', size: '0.25', time: 1700000000000000, side: 'buy' }]
+        });
+    };
+
+    try {
+        const snapshot = await fetchMarketDepth({ symbol: 'BTCUSDT', marketDataProvider: 'binance' });
+        assert.equal(snapshot.provider, 'kucoin');
+        assert.match(requestedUrls[1], /symbol=BTC-USDT/);
+        assert.equal(snapshot.recentTrades[0].side, 'buy');
+
+        globalThis.fetch = async () => Response.json({ error: 'unavailable' });
+        await assert.rejects(
+            fetchMarketDepth({ symbol: 'UNKNOWNUSDT' }),
+            /No live order book available/
+        );
+    } finally {
+        globalThis.fetch = originalFetch;
+    }
+});
+
+test('depth chart plots cumulative bid and ask sizes against ascending prices', () => {
+    const entry = (price, amount, type) => ({ price, amount, total: 0, type, percent: 0 });
+    const points = buildDepthChartData({
+        bids: [entry(99, 2, 'bid'), entry(98, 3, 'bid')],
+        asks: [entry(101, 1, 'ask'), entry(102, 4, 'ask')]
+    });
+
+    assert.deepEqual(points, [
+        { price: 98, bidVolume: 5, askVolume: null },
+        { price: 99, bidVolume: 2, askVolume: null },
+        { price: 101, bidVolume: null, askVolume: 1 },
+        { price: 102, bidVolume: null, askVolume: 5 }
+    ]);
+});
+
+test('empty order book renders a connection state instead of crashing', () => {
+    const html = renderToStaticMarkup(createElement(OrderBook, {
+        data: { asks: [], bids: [] },
+        connectionStatus: 'disconnected'
+    }));
+
+    assert.match(html, /Live order book connection unavailable/);
+    assert.match(html, /No live price/);
+});
+
+test('Fear and Greed and VIX values are parsed from their live providers', async () => {
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = async url => {
+        if (String(url).includes('alternative.me')) {
+            return Response.json({
+                data: [{ value: '5', value_classification: 'Extreme Fear', timestamp: '1796774400' }]
+            });
+        }
+        assert.equal(String(url), '/api/market/vix');
+        return Response.json({
+            success: true,
+            data: { value: 22.69, updatedAt: 1796844331000 }
+        });
+    };
+
+    try {
+        const fearGreed = await fetchFearGreedIndex();
+        const vix = await fetchVixIndex();
+        assert.deepEqual([fearGreed.value, fearGreed.classification], [5, 'Extreme Fear']);
+        assert.equal(fearGreed.source, 'Alternative.me');
+        assert.deepEqual([vix.value, vix.classification], [22.69, 'Elevated']);
+        assert.equal(vix.source, 'Cboe via Yahoo Finance');
+        assert.deepEqual([classifyVix(14), classifyVix(18), classifyVix(25), classifyVix(35)], [
+            'Low', 'Moderate', 'Elevated', 'High'
+        ]);
+    } finally {
+        globalThis.fetch = originalFetch;
+    }
+});
+
+test('glossary covers every market-table and guide-triggered metric without duplicate terms', () => {
+    const glossaryTerms = GLOSSARY_DATA.map(entry => entry.term);
+    const helpTerms = [
+        ...MARKET_TABLE_COLUMNS.map(column => column.helpTerm),
+        'Fear & Greed Index', 'VIX', 'Session Performance', 'Active Trades', 'Win Rate',
+        'Targets Hit', 'Stopped Out', 'Funding Rate', 'Liq. Heatmap', 'Large Price Move',
+        'Gas (Gwei)', 'Technical Sentiment Estimate', 'Upcoming Events', '30D Correlation',
+        'AI Fund. Score', 'Supp/Res', 'Chart Patterns', 'SuperTrend', 'Analysis Reasons'
+    ];
+
+    assert.equal(new Set(glossaryTerms).size, glossaryTerms.length);
+    for (const term of helpTerms) {
+        assert.ok(glossaryTerms.includes(term), `Missing glossary entry for: ${term}`);
+    }
+});
+
+test('Fear and Greed and VIX cards have help links and no fabricated fallback values', () => {
+    const html = renderToStaticMarkup(createElement(MarketStats, { onOpenGuide: () => {} }));
+
+    assert.match(html, /Fear &amp; Greed/);
+    assert.match(html, /VIX explanation/);
+    assert.match(html, /Fear and Greed Index explanation/);
+    assert.match(html, /Refresh Fear and Greed and VIX values/);
+    assert.doesNotMatch(html, />65</);
+    assert.doesNotMatch(html, />18\.2</);
+});
+
+test('right analysis panel renders on the overview without a selected asset', () => {
+    const html = renderToStaticMarkup(createElement(AppLayout, {
+        isMobile: false,
+        leftSidebarOpen: true,
+        setLeftSidebarOpen: () => {},
+        rightSidebarOpen: true,
+        setRightSidebarOpen: () => {},
+        newsTicker: null,
+        header: null,
+        sidebarLeft: null,
+        sidebarRight: createElement('div', null, 'Overview analysis panel'),
+        toolbar: null,
+        mainContent: createElement('main', null, 'Market overview'),
+        isOverview: true,
+        showSidebarLeft: false,
+        showSidebarRight: true
+    }));
+
+    assert.match(html, /Overview analysis panel/);
+    assert.match(html, /Market overview/);
+});
+
+test('coin list shows a fresh live price as live even without sparkline history', () => {
+    const coin = {
+        id: 'BTCUSDT',
+        symbol: 'BTCUSDT',
+        name: 'Bitcoin',
+        category: 'Major',
+        logo: '',
+        currentPrice: 65000,
+        priceSource: 'live',
+        priceUpdatedAt: Date.now(),
+        marketDataProvider: 'binance',
+        change24h: 1.2,
+        history: []
+    };
+    const html = renderToStaticMarkup(createElement(CoinListItem, {
+        coin,
+        onSelectCoin: () => {},
+        isFavorite: false,
+        onToggleFavorite: () => {}
+    }));
+
+    assert.match(html, /قیمت زنده و به‌روز از binance دریافت شده/);
+    assert.match(html, /bg-green-500/);
+    assert.doesNotMatch(html, /animate-spin/);
+});
+
+test('mock sparkline history is not rendered as a real seven-day trend', () => {
+    const coin = {
+        id: 'BTCUSDT',
+        symbol: 'BTCUSDT',
+        name: 'Bitcoin',
+        category: 'Major',
+        logo: '',
+        currentPrice: 65000,
+        change24h: 1.2,
+        marketDataProvider: 'binance',
+        history: [100, 150, 90, 160],
+        historySource: 'mock'
+    };
+    const html = renderToStaticMarkup(createElement(CoinTrendSparkline, {
+        coin,
+        width: 48,
+        height: 16
+    }));
+
+    assert.match(html, /روند هفت‌روزه در دسترس نیست/);
+    assert.doesNotMatch(html, /<polyline/);
+});
+
+test('seven-day trend requests only seven real daily candles', async () => {
+    const originalFetch = globalThis.fetch;
+    const requests = [];
+    globalThis.fetch = async url => {
+        const requestedUrl = String(url);
+        requests.push(requestedUrl);
+        if (requestedUrl.startsWith('https://data-api.binance.vision/')) {
+            return Response.json(Array.from({ length: 7 }, (_, index) => {
+                const timestamp = Date.UTC(2026, 0, index + 1);
+                const close = 100 + index;
+                return [timestamp, String(close), String(close + 2), String(close - 2), String(close + 1), '10'];
+            }));
+        }
+        return new Response('', { status: 503 });
+    };
+
+    try {
+        const candles = await fetchCandleHistory(
+            { id: 'BTCUSDT', symbol: 'BTCUSDT', currentPrice: 107 },
+            TimeFrame.D1,
+            7,
+            { scannerMode: true, allowShortHistory: true, preferredApiId: 'binance' }
+        );
+
+        assert.equal(candles.length, 7);
+        assert.ok(requests[0].includes('interval=1d&limit=7'));
+        assert.deepEqual(candles.map(candle => candle.close), [101, 102, 103, 104, 105, 106, 107]);
+    } finally {
+        globalThis.fetch = originalFetch;
+    }
+});
+
+test('KuCoin candle fallback sorts newest-first data and maps OHLC fields correctly', async () => {
+    const originalFetch = globalThis.fetch;
+    const requests = [];
+    globalThis.fetch = async url => {
+        const requestedUrl = String(url);
+        requests.push(requestedUrl);
+        if (requestedUrl.startsWith('https://api.kucoin.com/')) {
+            return Response.json({
+                code: '200000',
+                data: [
+                    ['1700003600', '102', '104', '105', '101', '15.5', '1600'],
+                    ['1700000000', '100', '102', '103', '99', '12.5', '1275']
+                ]
+            });
+        }
+        return new Response('', { status: 503 });
+    };
+
+    try {
+        const candles = await fetchCandleHistory(
+            { id: 'BTCUSDT', symbol: 'BTCUSDT', currentPrice: 104 },
+            TimeFrame.H1,
+            300,
+            { scannerMode: true, preferredApiId: 'kucoin' }
+        );
+        assert.equal(candles.length, 2);
+        assert.equal(candles[0].timestamp, 1_700_000_000_000);
+        assert.equal(candles[0].high, 103);
+        assert.equal(candles[0].low, 99);
+        assert.equal(candles[0].close, 102);
+        assert.ok(requests[0].startsWith('https://api.kucoin.com/'));
+    } finally {
+        globalThis.fetch = originalFetch;
+    }
+});
+
+test('Kraken public OHLC is used as a real fallback after Binance endpoints fail', async () => {
+    const originalFetch = globalThis.fetch;
+    const requests = [];
+    globalThis.fetch = async url => {
+        const requestedUrl = String(url);
+        requests.push(requestedUrl);
+        if (requestedUrl.startsWith('https://api.kraken.com/')) {
+            return Response.json({
+                error: [],
+                result: {
+                    XXBTZUSD: [
+                        [1_700_000_000, '100', '103', '99', '102', '101', '12.5', 20],
+                        [1_700_003_600, '102', '105', '101', '104', '103', '15.5', 22]
+                    ],
+                    last: 1_700_003_600
+                }
+            });
+        }
+        return new Response('', { status: 503 });
+    };
+
+    try {
+        const candles = await fetchCandleHistory(
+            { id: 'bitcoin', symbol: 'BTCUSDT', currentPrice: 104 },
+            TimeFrame.H1,
+            300,
+            { scannerMode: true }
+        );
+        assert.equal(candles.length, 2);
+        assert.equal(candles[1].close, 104);
+        assert.equal(candles[1].volume, 15.5);
+        assert.equal(candles[1].dataQuality, undefined);
+        assert.ok(requests.at(-1).startsWith('https://api.kraken.com/0/public/OHLC'));
+    } finally {
+        globalThis.fetch = originalFetch;
+    }
+});
+
+test('failed public candle feeds do not silently substitute simulated candles', async () => {
+    const originalFetch = globalThis.fetch;
+    const requests = [];
+    globalThis.fetch = async url => {
+        requests.push(String(url));
+        return new Response('', { status: 503 });
+    };
+
+    try {
+        const candles = await fetchCandleHistory(
+            { id: 'unsupported-asset', symbol: 'NOPEUSDT', currentPrice: 1 },
+            TimeFrame.H1,
+            150,
+            { scannerMode: true }
+        );
+        assert.deepEqual(candles, []);
+        assert.equal(requests.length, 6);
+        assert.ok(requests.slice(0, 3).every(url => url.includes('/api/v3/klines')));
+        assert.ok(requests[0].startsWith('https://data-api.binance.vision/'));
+        assert.ok(requests[3].startsWith('https://api.kucoin.com/'));
+        assert.ok(requests[4].startsWith('https://api.bybit.com/'));
+        assert.ok(requests.at(-1).startsWith('https://api.kraken.com/0/public/OHLC'));
+    } finally {
+        globalThis.fetch = originalFetch;
+    }
+});
+
+test('sample candles are returned only when simulated fallback is explicitly enabled', async () => {
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = async () => new Response('', { status: 503 });
+
+    try {
+        const candles = await fetchCandleHistory(
+            { id: 'unsupported-asset', symbol: 'NOPEUSDT', currentPrice: 1 },
+            TimeFrame.H1,
+            150,
+            { allowSimulatedFallback: true, scannerMode: true }
+        );
+        assert.equal(candles.length, 150);
+        assert.ok(candles.every(candle => candle.dataQuality === 'simulated'));
+    } finally {
+        globalThis.fetch = originalFetch;
+    }
+});
+
+test('backtest closes positions before opening the next and compounds returns', () => {
+    const result = runBacktest(createCandles(), StrategyType.RSI, config());
+    const entryBars = result.trades.map(trade => Number(trade.time));
+
+    assert.ok(result.totalTrades >= 2);
+    assert.ok(entryBars.every((bar, index) => index === 0 || bar - entryBars[index - 1] >= 48));
+    const candles = createCandles();
+    assert.ok(result.trades.every(trade =>
+        trade.entryPrice === candles[Number(trade.time)].open
+    ));
+
+    const compoundedReturn = (result.trades.reduce(
+        (balance, trade) => balance * (1 + trade.profit / 100),
+        1
+    ) - 1) * 100;
+    assert.ok(Math.abs(compoundedReturn - result.netProfit) < 1e-8);
+});
+
+test('backtest applies configured fees and slippage', () => {
+    const candles = createCandles();
+    const lowCost = runBacktest(candles, StrategyType.RSI, config());
+    const highCostConfig = { ...config(), tradingFees: 0.2, slippage: 0.1 };
+    const highCost = runBacktest(candles, StrategyType.RSI, highCostConfig);
+
+    assert.ok(highCost.netProfit < lowCost.netProfit);
+});
+
+test('trade targets honor configured risk/reward and neutral signals have no targets', () => {
+    const candle = { open: 100, high: 101, low: 99, close: 100, atr: 1 };
+    const targets = calculateTradeTargets(SignalType.BUY, 100, candle, 60, 3);
+    const neutralTargets = calculateTradeTargets(SignalType.NEUTRAL, 100, candle, 0, 3);
+
+    assert.equal(targets.takeProfit2 - 100, (100 - targets.stopLoss) * 3);
+    assert.deepEqual(neutralTargets, { stopLoss: 0, takeProfit1: 0, takeProfit2: 0, takeProfit3: 0 });
+});
+
+test('trade setup validation rejects neutral, unordered, and non-positive levels', () => {
+    const targets = calculateTradeTargets(SignalType.BUY, 100, { close: 100, atr: 1 }, 60, 3);
+
+    assert.equal(isValidTradeSetup({
+        type: SignalType.BUY,
+        entryPrice: 100,
+        ...targets
+    }), true);
+    assert.equal(isValidTradeSetup({
+        type: SignalType.BUY,
+        entryPrice: 100,
+        stopLoss: 99,
+        takeProfit1: 103,
+        takeProfit2: 102,
+        takeProfit3: 106
+    }), false);
+    assert.equal(isValidTradeSetup({
+        type: SignalType.NEUTRAL,
+        entryPrice: 100,
+        ...targets
+    }), false);
+});
+
+test('risk plan sizes positions with configured costs and respects available margin', () => {
+    const plan = calculateRiskPlan({
+        balance: 1000,
+        riskPercent: 1,
+        leverage: 5,
+        feePercent: 0.1,
+        slippagePercent: 0.05,
+        entryPrice: 100,
+        stopLoss: 95,
+        takeProfit: 110,
+        direction: 'LONG'
+    });
+
+    assert.ok(plan);
+    assert.ok(Math.abs(plan.riskAtStop - 10) < 1e-8);
+    assert.ok(plan.targetProfit < plan.units * 10);
+    assert.ok(plan.marginRequired <= 1000);
+    assert.ok(plan.spotInvestment * (1 + (0.1 + 0.05) / 100) <= 1000 + 1e-8);
+    assert.ok(Math.abs(plan.spotRiskAtStop - 10) < 1e-8);
+    assert.ok(plan.dcaRiskAtStop <= 10 + 1e-8);
+    assert.ok(Math.abs(
+        plan.dcaAverageEntry - plan.dcaEntries.reduce((sum, price) => sum + price, 0) / 3
+    ) < 1e-8);
+
+    const marginLimitedPlan = calculateRiskPlan({
+        balance: 1000,
+        riskPercent: 5,
+        leverage: 1,
+        feePercent: 0.1,
+        slippagePercent: 0.05,
+        entryPrice: 100,
+        stopLoss: 99,
+        takeProfit: 102,
+        direction: 'LONG'
+    });
+    assert.ok(marginLimitedPlan);
+    assert.ok(Math.abs(marginLimitedPlan.marginRequired - 1000) < 1e-8);
+    assert.ok(marginLimitedPlan.riskAtStop < 50);
+    assert.ok(marginLimitedPlan.spotInvestment * (1 + (0.1 + 0.05) / 100) <= 1000 + 1e-8);
+});
+
+test('spot target outcomes include round-trip costs and support each target independently', () => {
+    const netProfit = calculateNetTargetProfit(10, 100, 110, 0.1, 0.05, 'LONG');
+    assert.ok(Math.abs(netProfit - 96.85) < 1e-8);
+    assert.equal(calculateNetTargetProfit(0, 100, 110, 0.1, 0.05, 'LONG'), null);
+});
+
+test('risk plan is unavailable for invalid direction or unsupported settings', () => {
+    const input = {
+        balance: 1000,
+        riskPercent: 1,
+        leverage: 5,
+        feePercent: 0.1,
+        slippagePercent: 0.05,
+        entryPrice: 100,
+        stopLoss: 95,
+        takeProfit: 110,
+        direction: 'LONG'
+    };
+
+    assert.equal(calculateRiskPlan({ ...input, direction: 'SHORT' }), null);
+    assert.equal(calculateRiskPlan({ ...input, riskPercent: 6 }), null);
+});
+
+test('risk panel explains neutral signals and still shows configured capital and risk budget', () => {
+    const markup = renderToStaticMarkup(createElement(RiskCalculator, {
+        config: { ...config(), investmentAmount: 2500, riskPerTradePercent: 2 },
+        signalIsFresh: true,
+        entryPrice: 0,
+        stopLoss: 0,
+        takeProfit1: 0,
+        takeProfit2: 0,
+        takeProfit3: 0,
+        symbol: 'BTCUSDT',
+        signalType: SignalType.NEUTRAL
+    }));
+
+    assert.match(markup, /سیگنال فعلی جهت خرید یا فروش ندارد/);
+    assert.match(markup, /این پیام به موجودی حساب مربوط نیست/);
+    assert.match(markup, /\$2500\.00/);
+    assert.match(markup, /\$50\.00/);
+});
+
+test('backtest uses only the configured trailing candle window', () => {
+    const candles = createCandles();
+    candles[0].dataQuality = 'simulated';
+    const selected = getBacktestCandles(candles, { ...config(), backtestCandles: 150 });
+    const result = runBacktest(candles, StrategyType.RSI, { ...config(), backtestCandles: 150 });
+
+    assert.equal(selected.length, 150);
+    assert.equal(selected[0].timestamp, candles[70].timestamp);
+    assert.ok(result.totalTrades > 0);
+});
+
+test('tracked signal transitions progress once and learn only on terminal outcomes', () => {
+    const longSignal = {
+        id: 'long',
+        coinId: 'BTC',
+        symbol: 'BTCUSDT',
+        type: 'LONG',
+        entryPrice: 100,
+        stopLoss: 95,
+        takeProfit1: 105,
+        takeProfit2: 110,
+        takeProfit3: 115,
+        timestamp: 0,
+        status: 'ACTIVE',
+        maxPriceReached: 100,
+        minPriceReached: 100,
+        strategy: 'RSI'
+    };
+
+    const firstTarget = getSignalTransition(longSignal, 106);
+    assert.deepEqual(firstTarget, { status: 'TP1_HIT', outcome: null, triggerPrice: 105 });
+    const secondTarget = getSignalTransition({ ...longSignal, status: 'TP1_HIT' }, 111);
+    assert.deepEqual(secondTarget, { status: 'TP2_HIT', outcome: null, triggerPrice: 110 });
+    const finalTarget = getSignalTransition({ ...longSignal, status: 'TP2_HIT' }, 116);
+    assert.deepEqual(finalTarget, { status: 'TP3_HIT', outcome: 'WIN', triggerPrice: 115 });
+    assert.equal(getSignalTransition({ ...longSignal, status: 'TP3_HIT' }, 116), null);
+    assert.deepEqual(
+        getSignalTransition({ ...longSignal, status: 'TP1_HIT' }, 94),
+        { status: 'SL_HIT', outcome: 'LOSS', triggerPrice: 95 }
+    );
+});
+
+test('Telegram requests never use public CORS proxies or expose credentials in errors', async () => {
+    const originalFetch = globalThis.fetch;
+    const requestedUrls = [];
+    globalThis.fetch = async (input, options) => {
+        requestedUrls.push({ url: String(input), mode: options?.mode });
+        throw new TypeError('Network unavailable');
+    };
+
+    try {
+        await assert.rejects(
+            fetchWithRetry('https://api.telegram.org/bot-test-token/sendMessage', 2, 10),
+            error => !error.message.includes('bot-test-token') && error.message.includes('api.telegram.org')
+        );
+        assert.equal(requestedUrls.length, 3);
+        assert.ok(requestedUrls.every(request =>
+            request.url.startsWith('https://api.telegram.org/') && request.mode === undefined
+        ));
+    } finally {
+        globalThis.fetch = originalFetch;
+    }
+});
+
+test('economic calendar does not fabricate events when no provider is configured', async () => {
+    assert.deepEqual(await fetchEconomicEvents(), []);
+});
+
+test('default economic calendar uses the same-origin API rather than a browser cross-origin request', async () => {
+    const originalFetch = globalThis.fetch;
+    const requested = [];
+    globalThis.fetch = async (url, options) => {
+        requested.push([String(url), options?.cache]);
+        return Response.json({
+            success: true,
+            data: [{ date: '2026-12-09T15:00:00Z', country: 'USD', title: 'Inflation', impact: 'High' }]
+        });
+    };
+
+    try {
+        const events = await fetchEconomicEvents(
+            'https://nfs.faireconomy.media/ff_calendar_thisweek.json',
+            Date.parse('2026-12-09T12:00:00Z')
+        );
+        assert.deepEqual(requested, [['/api/market/economic-calendar', 'no-store']]);
+        assert.deepEqual(events.map(event => event.event), ['Inflation']);
+    } finally {
+        globalThis.fetch = originalFetch;
+    }
+});
+
+test('economic calendar shows the next five real feed entries in chronological order', async () => {
+    const originalFetch = globalThis.fetch;
+    const requestedUrls = [];
+    const now = Date.parse('2026-12-09T12:00:00Z');
+    const feed = [
+        { date: '2026-12-09T15:00:00Z', country: 'USD', title: 'Later release', impact: 'High' },
+        { date: '2026-12-08T15:00:00Z', country: 'USD', title: 'Past release', impact: 'High' },
+        { date: '2026-12-09T13:00:00Z', country: 'EUR', title: 'Soon release', impact: 'Medium' },
+        { date: '2026-12-09T14:00:00Z', country: 'JPY', title: 'Middle release', impact: 'Low' },
+        { date: '2026-12-09T16:00:00Z', country: 'GBP', title: 'Fourth release', impact: 'Low' },
+        { date: '2026-12-09T17:00:00Z', country: 'AUD', title: 'Fifth release', impact: 'Low' },
+        { date: '2026-12-09T18:00:00Z', country: 'CHF', title: 'Sixth release', impact: 'Low' }
+    ];
+    globalThis.fetch = async url => {
+        requestedUrls.push(String(url));
+        return Response.json(feed);
+    };
+
+    try {
+        const events = await fetchEconomicEvents('https://calendar.example/events.json', now);
+        assert.deepEqual(events.map(event => event.event), [
+            'Soon release',
+            'Middle release',
+            'Later release',
+            'Fourth release',
+            'Fifth release'
+        ]);
+        assert.equal(events[0].currency, 'EUR');
+        assert.equal(events[0].impact, 'Medium');
+        assert.deepEqual(requestedUrls, ['https://calendar.example/events.json']);
+    } finally {
+        globalThis.fetch = originalFetch;
+    }
+});
+
+test('economic calendar reports unsupported feed shapes instead of looking empty', async () => {
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = async () => Response.json({ data: [] });
+
+    try {
+        await assert.rejects(
+            fetchEconomicEvents('https://calendar.example/events.json'),
+            /unsupported format/
+        );
+    } finally {
+        globalThis.fetch = originalFetch;
+    }
+});
