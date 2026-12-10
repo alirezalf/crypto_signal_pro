@@ -1,7 +1,13 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link as LinkIcon, Globe, CheckCircle2, Wifi, CalendarClock, Database } from 'lucide-react';
 import { StrategyConfig } from '../../types';
-import { API_PROVIDERS } from '../../constants';
+import {
+    API_PROVIDERS,
+    DEFAULT_ECONOMIC_CALENDAR_URL,
+    DEFAULT_NEWS_FALLBACK_PROVIDER_IDS,
+    DEFAULT_NEWS_PROVIDER_ID,
+    NEWS_FEED_PROVIDERS
+} from '../../constants';
 
 interface Props {
     appConfig: StrategyConfig;
@@ -12,6 +18,29 @@ interface Props {
 }
 
 const ApiSettings: React.FC<Props> = ({ appConfig, setAppConfig, handleTestApi, handleSelectApi, handleTestDatabase }) => {
+    const calendarUrls = appConfig.calendarApiUrls ??
+        (appConfig.calendarApiUrl ? [appConfig.calendarApiUrl] : [DEFAULT_ECONOMIC_CALENDAR_URL]);
+    const [calendarUrlDraft, setCalendarUrlDraft] = useState(calendarUrls.join('\n'));
+    useEffect(() => {
+        setCalendarUrlDraft(calendarUrls.join('\n'));
+    }, [appConfig.calendarApiUrls, appConfig.calendarApiUrl]);
+    const commitCalendarUrls = () => {
+        const urls = calendarUrlDraft.split(/\r?\n/).map(url => url.trim()).filter(Boolean);
+        if (urls.length === calendarUrls.length && urls.every((url, index) => url === calendarUrls[index])) return;
+        setAppConfig({
+            ...appConfig,
+            calendarApiUrls: urls,
+            calendarApiUrl: urls[0] ?? ''
+        });
+    };
+    const primaryNewsProvider = NEWS_FEED_PROVIDERS.some(
+        provider => provider.id === appConfig.newsPrimaryProvider
+    )
+        ? appConfig.newsPrimaryProvider ?? DEFAULT_NEWS_PROVIDER_ID
+        : DEFAULT_NEWS_PROVIDER_ID;
+    const fallbackNewsProviders = appConfig.newsFallbackProviders ??
+        DEFAULT_NEWS_FALLBACK_PROVIDER_IDS.filter(provider => provider !== primaryNewsProvider);
+
     return (
         <div className="space-y-6 animate-fade-in">
             {/* Database Connection Test */}
@@ -58,29 +87,82 @@ const ApiSettings: React.FC<Props> = ({ appConfig, setAppConfig, handleTestApi, 
                 </div>
             </div>
 
-            {/* Economic Calendar API - NEW */}
+            {/* Economic calendar sources */}
             <div className="bg-gray-800/50 p-3 rounded-lg border border-gray-700">
                 <label className="block text-xs font-bold text-gray-300 mb-2 flex items-center gap-2">
-                    <CalendarClock size={14} className="text-orange-400"/> منبع رویدادهای اقتصادی (Upcoming Events)
+                    <CalendarClock size={14} className="text-orange-400"/> منابع تقویم اقتصادی (Upcoming Events)
                 </label>
                 <div className="flex gap-2">
-                    <input 
-                        type="text" 
-                        value={appConfig.calendarApiUrl || ''}
-                        onChange={(e) => setAppConfig({...appConfig, calendarApiUrl: e.target.value})}
+                    <textarea
+                        rows={3}
+                        value={calendarUrlDraft}
+                        onChange={(e) => setCalendarUrlDraft(e.target.value)}
+                        onBlur={commitCalendarUrls}
                         className="flex-1 bg-gray-900 border border-gray-600 rounded p-2 text-xs font-mono text-white dir-ltr text-left focus:border-orange-500 outline-none"
                         placeholder="https://nfs.faireconomy.media/ff_calendar_thisweek.json"
                     />
                     <button 
-                        onClick={() => handleTestApi(appConfig.calendarApiUrl || '')}
-                        disabled={!appConfig.calendarApiUrl}
+                        onClick={() => handleTestApi(calendarUrlDraft.split(/\r?\n/).map(url => url.trim()).find(Boolean) || '')}
+                        disabled={!calendarUrlDraft.split(/\r?\n/).some(url => url.trim())}
                         className="bg-orange-600 hover:bg-orange-500 text-white px-3 py-1 rounded text-xs disabled:opacity-50"
                     >
-                        تست
+                        تست اصلی
                     </button>
                 </div>
                 <p className="text-[10px] text-gray-500 mt-1">
-                    پیش‌فرض فید عمومی هفتگی Forex Factory و دادهٔ شخص ثالث است. دریافت آن از API هم‌مبدأ برنامه انجام می‌شود و هاست باید دسترسی خروجی HTTPS داشته باشد؛ URL سفارشی ممکن است به CORS نیاز داشته باشد.
+                    هر URL را در یک خط و به‌ترتیب اولویت وارد کنید؛ در خطای شبکه، پاسخ 429 یا قالب نامعتبر، منبع بعدی امتحان می‌شود. منبع پیش‌فرض Forex Factory است. فید جایگزین باید JSON با فیلدهای زمان، عنوان و ارز داشته باشد و ممکن است به CORS نیاز داشته باشد.
+                </p>
+            </div>
+
+            {/* News RSS providers */}
+            <div className="bg-gray-800/50 p-3 rounded-lg border border-gray-700">
+                <label className="block text-xs font-bold text-gray-300 mb-2 flex items-center gap-2">
+                    <Globe size={14} className="text-cyan-400"/> منابع نوار خبرها
+                </label>
+                <label className="block text-[10px] text-gray-400 mb-1">منبع اصلی</label>
+                <select
+                    value={primaryNewsProvider}
+                    onChange={(event) => {
+                        const nextPrimary = event.target.value;
+                        const nextFallbacks = NEWS_FEED_PROVIDERS
+                            .map(provider => provider.id)
+                            .filter(provider =>
+                                provider !== nextPrimary &&
+                                (fallbackNewsProviders.includes(provider) || provider === primaryNewsProvider)
+                            );
+                        setAppConfig({
+                            ...appConfig,
+                            newsPrimaryProvider: nextPrimary,
+                            newsFallbackProviders: nextFallbacks
+                        });
+                    }}
+                    className="w-full bg-gray-900 border border-gray-600 rounded p-2 text-xs text-white focus:border-cyan-500 outline-none"
+                >
+                    {NEWS_FEED_PROVIDERS.map(provider => (
+                        <option key={provider.id} value={provider.id}>{provider.name}</option>
+                    ))}
+                </select>
+                <div className="mt-3 space-y-2">
+                    <div className="text-[10px] text-gray-400">جایگزین‌های مجاز در صورت خطا</div>
+                    {NEWS_FEED_PROVIDERS.filter(provider => provider.id !== primaryNewsProvider).map(provider => (
+                        <label key={provider.id} className="flex items-center gap-2 text-xs text-gray-300">
+                            <input
+                                type="checkbox"
+                                checked={fallbackNewsProviders.includes(provider.id)}
+                                onChange={(event) => {
+                                    const nextFallbacks = event.target.checked
+                                        ? [...fallbackNewsProviders, provider.id]
+                                        : fallbackNewsProviders.filter(id => id !== provider.id);
+                                    setAppConfig({ ...appConfig, newsFallbackProviders: nextFallbacks });
+                                }}
+                                className="accent-cyan-500"
+                            />
+                            {provider.name}
+                        </label>
+                    ))}
+                </div>
+                <p className="text-[10px] text-gray-500 mt-2">
+                    ترتیب جایگزین‌ها بر اساس فهرست بالا است. فقط تیتر واقعی RSS نمایش داده می‌شود؛ خبر نمونه و برچسب احساساتِ حدسی استفاده نمی‌شود.
                 </p>
             </div>
 

@@ -4,7 +4,12 @@ import { SentSignal, Coin, StrategyWeights, TelegramConfig, TimeFrame, InternalL
 import { fetchWithRetry } from '../services/api';
 import { saveSignals, loadSignals, saveWeights, loadWeights, loadLearningState, saveLearningState } from '../services/serverStorage';
 import { getSignalTransition } from '../services/signalTracking';
-import { buildExperimentalScenarios, resolveReviewedSignals, withLearningEnabled } from '../services/internalLearning';
+import {
+    buildExperimentalScenarios,
+    migrateLearningState,
+    resolveReviewedSignals,
+    withLearningEnabled
+} from '../services/internalLearning';
 
 export const useSignalTracking = (
     marketCoins: Coin[], 
@@ -49,7 +54,7 @@ export const useSignalTracking = (
                 ]);
                 let signals = loadedSignals;
                 let weights = loadedWeights;
-                let learning = loadedLearning ?? EMPTY_LEARNING_STATE;
+                let learning = migrateLearningState(loadedLearning);
 
                 if (signals.length === 0) {
                     const legacySignals = localStorage.getItem('sentSignals');
@@ -277,7 +282,14 @@ ${emoji} **SIGNAL UPDATE** ${emoji}
                         price: transition.triggerPrice,
                         outcome: transition.outcome
                     });
-                    return { ...signal, status: newStatus, maxPriceReached: maxReached, minPriceReached: minReached };
+                    const isTerminal = newStatus === 'TP3_HIT' || newStatus === 'SL_HIT';
+                    return {
+                        ...signal,
+                        status: newStatus,
+                        maxPriceReached: maxReached,
+                        minPriceReached: minReached,
+                        ...(isTerminal ? { exitPrice: transition.triggerPrice, closedAt: Date.now() } : {})
+                    };
                 }
                 if (maxReached !== signal.maxPriceReached || minReached !== signal.minPriceReached) {
                     hasChanges = true;

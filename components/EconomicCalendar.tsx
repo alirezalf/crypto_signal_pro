@@ -12,10 +12,10 @@ const IMPACT_COLORS = {
 
 interface Props {
     onOpenGuide?: (term: string) => void;
-    apiUrl?: string;
+    apiUrls?: string[];
 }
 
-const EconomicCalendar: React.FC<Props> = ({ onOpenGuide, apiUrl }) => {
+const EconomicCalendar: React.FC<Props> = ({ onOpenGuide, apiUrls }) => {
     const [events, setEvents] = useState<EconomicEvent[]>([]);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
@@ -24,14 +24,15 @@ const EconomicCalendar: React.FC<Props> = ({ onOpenGuide, apiUrl }) => {
         let isCurrent = true;
         setLoading(true);
         setError(null);
-        if (!apiUrl?.trim()) {
+        const configuredUrls = apiUrls?.map(url => url.trim()).filter(Boolean) ?? [];
+        if (configuredUrls.length === 0) {
             setEvents([]);
             setError('Calendar source is not configured.');
             setLoading(false);
             return () => { isCurrent = false; };
         }
 
-        fetchEconomicEvents(apiUrl).then(result => {
+        fetchEconomicEvents(configuredUrls).then(result => {
             if (isCurrent) {
                 setEvents(result);
                 setError(null);
@@ -49,11 +50,13 @@ const EconomicCalendar: React.FC<Props> = ({ onOpenGuide, apiUrl }) => {
         return () => {
             isCurrent = false;
         };
-    }, [apiUrl]);
+    }, [apiUrls]);
+
+    const primaryUrl = apiUrls?.find(url => url.trim())?.trim();
 
     const sourceHost = (() => {
         try {
-            return new URL(apiUrl ?? '').hostname;
+            return new URL(primaryUrl ?? '').hostname;
         } catch {
             return null;
         }
@@ -71,8 +74,8 @@ const EconomicCalendar: React.FC<Props> = ({ onOpenGuide, apiUrl }) => {
                  <h4 className="text-xs font-bold text-gray-400 flex items-center gap-1">
                      <Calendar size={12} /> Economic Calendar
                  </h4>
-                 <div className="flex items-center gap-1" title={apiUrl || 'No calendar provider configured'}>
-                     {sourceHost && <span className="max-w-28 truncate text-[8px] text-gray-500">{sourceHost}</span>}
+                 <div className="flex items-center gap-1" title={apiUrls?.join('\n') || 'No calendar provider configured'}>
+                     {sourceHost && <span className="max-w-28 truncate text-[8px] text-gray-500">{sourceHost}{(apiUrls?.filter(url => url.trim()).length ?? 0) > 1 ? ` +${(apiUrls?.filter(url => url.trim()).length ?? 1) - 1}` : ''}</span>}
                      <Globe size={12} className={error ? 'text-rose-400' : 'text-blue-500'} />
                  </div>
              </div>

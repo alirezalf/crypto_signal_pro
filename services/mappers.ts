@@ -12,56 +12,78 @@ export const detectCategory = (symbol: string): Coin['category'] => {
     return 'Major';
 };
 
+const finiteNumber = (value: unknown): number | undefined => {
+    if (value === null || value === undefined || value === '') return undefined;
+    const number = Number(value);
+    return Number.isFinite(number) ? number : undefined;
+};
+
+const formatCompactUsd = (value: number | undefined): string | undefined => {
+    if (value === undefined || value < 0) return undefined;
+    if (value >= 1e12) return `${(value / 1e12).toFixed(2)}T`;
+    if (value >= 1e9) return `${(value / 1e9).toFixed(2)}B`;
+    if (value >= 1e6) return `${(value / 1e6).toFixed(2)}M`;
+    if (value >= 1e3) return `${(value / 1e3).toFixed(2)}K`;
+    return value.toLocaleString('en-US', { maximumFractionDigits: 2 });
+};
+
+const calculateMarketCapToFdv = (marketCap: unknown, fullyDilutedValuation: unknown): number | undefined => {
+    const cap = finiteNumber(marketCap);
+    const valuation = finiteNumber(fullyDilutedValuation);
+    if (!cap || cap <= 0 || !valuation || valuation <= 0) return undefined;
+    const ratio = (cap / valuation) * 100;
+    return Number.isFinite(ratio) ? ratio : undefined;
+};
+
+const calculateAthDistance = (currentPrice: number, ath: unknown): number | undefined => {
+    const allTimeHigh = finiteNumber(ath);
+    if (!allTimeHigh || allTimeHigh <= 0) return undefined;
+    const distance = ((currentPrice / allTimeHigh) - 1) * 100;
+    return Number.isFinite(distance) ? distance : undefined;
+};
+
 // --- MAPPERS ---
-export const mapCoinGecko = (data: any): Coin => {
-    const change = data.price_change_percentage_24h || 0;
+export const mapCoinGecko = (data: any): Coin | null => {
+    if (typeof data?.symbol !== 'string') return null;
+    const currentPrice = finiteNumber(data.current_price);
+    const change = finiteNumber(data.price_change_percentage_24h);
+    if (!currentPrice || currentPrice <= 0 || change === undefined) return null;
+
     const history = Array.isArray(data.sparkline_in_7d?.price)
         ? data.sparkline_in_7d.price.filter((price: unknown) =>
             typeof price === 'number' && Number.isFinite(price) && price > 0
         )
         : [];
-    const isBullish = change > 0;
-    const rsi = isBullish ? 50 + (Math.abs(change) * 5) : 50 - (Math.abs(change) * 5);
-    const clampedRSI = Math.max(10, Math.min(90, rsi));
-    
+
     return {
         id: data.id,
         symbol: data.symbol.toUpperCase() + 'USDT',
         name: data.name,
         category: detectCategory(data.symbol),
         logo: data.image,
-        currentPrice: Number(data.current_price),
+        currentPrice,
         priceSource: 'live',
         priceUpdatedAt: Date.now(),
         change24h: change,
-        spread: Number(data.current_price) * 0.001,
         history,
         historySource: history.length > 1 ? 'live' : undefined,
-        marketCap: (data.market_cap / 1e9).toFixed(2) + 'B',
-        vol24h: (data.total_volume / 1e6).toFixed(1) + 'M',
-        dominance: 0,
-        sentiment: change > 2 ? 'Bullish' : change < -2 ? 'Bearish' : 'Neutral',
-        trend: change > 0 ? 'Uptrend' : 'Downtrend',
-        whaleActivity: data.total_volume > 1000000000 ? 'High' : 'Normal',
-        technicalRating: clampedRSI > 70 ? 'Strong Buy' : clampedRSI < 30 ? 'Strong Sell' : 'Neutral',
-        fundamentalScore: 50 + (Math.random() * 40),
-        volatility: Math.abs(change) > 5 ? 'High' : 'Medium',
-        suitability: Math.abs(change) > 10 ? 'Scalp' : 'Swing',
-        rsi14: Math.floor(clampedRSI),
-        nextSupport: Number(data.current_price) * 0.95,
-        nextResistance: Number(data.current_price) * 1.05,
-        athDistance: data.ath_change_percentage || 0,
-        holdersChange: 0,
-        prediction1d: Number(data.current_price) * (isBullish ? 1.02 : 0.98),
-        prediction1w: Number(data.current_price) * (isBullish ? 1.08 : 0.92)
+        marketCap: formatCompactUsd(finiteNumber(data.market_cap)),
+        marketCapProvider: finiteNumber(data.market_cap) !== undefined ? 'coingecko' : undefined,
+        vol24h: formatCompactUsd(finiteNumber(data.total_volume)),
+        marketCapToFdv: calculateMarketCapToFdv(data.market_cap, data.fully_diluted_valuation),
+        athPrice: finiteNumber(data.ath),
+        athProvider: finiteNumber(data.ath) !== undefined ? 'coingecko' : undefined,
+        athDistance: calculateAthDistance(currentPrice, data.ath)
     };
 };
 
 export const mapBinance = (data: any): Coin | null => {
     if (typeof data.symbol !== 'string' || !data.symbol.endsWith('USDT')) return null;
-    const currentPrice = parseFloat(data.lastPrice);
-    const change = parseFloat(data.priceChangePercent);
-    const isBullish = change > 0;
+    const currentPrice = finiteNumber(data.lastPrice);
+    const change = finiteNumber(data.priceChangePercent);
+    if (!currentPrice || currentPrice <= 0 || change === undefined) return null;
+    const tradeCount = finiteNumber(data.count);
+
     const symbolBase = data.symbol.replace('USDT','').toLowerCase();
 
     return {
@@ -70,29 +92,15 @@ export const mapBinance = (data: any): Coin | null => {
         name: data.symbol.replace('USDT', ''),
         category: detectCategory(symbolBase), 
         logo: `https://assets.coincap.io/assets/icons/${symbolBase}@2x.png`,
-        currentPrice: currentPrice,
+        currentPrice,
         priceSource: 'live',
         priceUpdatedAt: Date.now(),
         change24h: change,
-        spread: currentPrice * 0.0001,
         history: [],
-        marketCap: 'N/A',
-        vol24h: (parseFloat(data.quoteVolume) / 1e6).toFixed(1) + 'M',
-        dominance: 0,
-        sentiment: isBullish ? 'Bullish' : 'Bearish',
-        trend: isBullish ? 'Uptrend' : 'Downtrend',
-        whaleActivity: parseFloat(data.quoteVolume) > 100000000 ? 'High' : 'Normal',
-        technicalRating: change > 5 ? 'Strong Buy' : 'Neutral',
-        fundamentalScore: 70,
-        volatility: Math.abs(change) > 3 ? 'High' : 'Low',
-        suitability: 'Scalp',
-        rsi14: 50 + change,
-        nextSupport: currentPrice * 0.98,
-        nextResistance: currentPrice * 1.02,
-        athDistance: 0,
-        holdersChange: 0,
-        prediction1d: currentPrice * (isBullish ? 1.02 : 0.98),
-        prediction1w: currentPrice * (isBullish ? 1.08 : 0.92)
+        vol24h: formatCompactUsd(finiteNumber(data.quoteVolume)),
+        tradeCount24h: tradeCount !== undefined && tradeCount >= 0 && Number.isInteger(tradeCount)
+            ? tradeCount
+            : undefined
     };
 };
 
@@ -120,14 +128,16 @@ export const mapCoinMarketCap = (data: any): Coin | null => {
     if (typeof data.symbol !== 'string' || !data.quote) return null;
     const quotes = Array.isArray(data.quote) ? data.quote : Object.values(data.quote);
     const usdQuote = quotes.find((quote: any) => quote?.symbol === 'USD') ?? quotes[0];
-    if (!usdQuote || !Number.isFinite(Number(usdQuote.price))) return null;
+    const currentPrice = finiteNumber(usdQuote?.price);
+    const change = finiteNumber(usdQuote?.percent_change_24h);
+    if (!usdQuote || !currentPrice || currentPrice <= 0 || change === undefined) return null;
 
     const symbol = `${data.symbol.toUpperCase()}USDT`;
     const mapped = mapBinance({
         symbol,
-        lastPrice: usdQuote.price,
-        priceChangePercent: usdQuote.percent_change_24h ?? 0,
-        quoteVolume: usdQuote.volume_24h ?? 0
+        lastPrice: currentPrice,
+        priceChangePercent: change,
+        quoteVolume: usdQuote.volume_24h
     });
     if (!mapped) return null;
 
@@ -136,17 +146,22 @@ export const mapCoinMarketCap = (data: any): Coin | null => {
         id: symbol,
         name: data.name || mapped.name,
         logo: data.logo || mapped.logo,
-        marketCap: Number.isFinite(Number(usdQuote.market_cap))
-            ? `${(Number(usdQuote.market_cap) / 1e9).toFixed(2)}B`
-            : mapped.marketCap,
-        dominance: Number(usdQuote.market_cap_dominance) || 0
+        marketCap: formatCompactUsd(finiteNumber(usdQuote.market_cap)),
+        marketCapProvider: finiteNumber(usdQuote.market_cap) !== undefined ? 'coinmarketcap' : undefined,
+        marketCapToFdv: calculateMarketCapToFdv(usdQuote.market_cap, usdQuote.fully_diluted_market_cap),
+        dominance: finiteNumber(usdQuote.market_cap_dominance),
+        athPrice: finiteNumber(usdQuote.ath ?? data.ath),
+        athProvider: finiteNumber(usdQuote.ath ?? data.ath) !== undefined ? 'coinmarketcap' : undefined,
+        athDistance: calculateAthDistance(currentPrice, usdQuote.ath ?? data.ath)
     };
 };
 
-export const mapCoinCap = (data: any): Coin => {
-    const currentPrice = parseFloat(data.priceUsd);
-    const change = parseFloat(data.changePercent24Hr);
-    const isBullish = change > 0;
+export const mapCoinCap = (data: any): Coin | null => {
+    if (typeof data?.symbol !== 'string') return null;
+    const currentPrice = finiteNumber(data.priceUsd);
+    const change = finiteNumber(data.changePercent24Hr);
+    if (!currentPrice || currentPrice <= 0 || change === undefined) return null;
+
     const symbolBase = data.symbol.toLowerCase();
 
     return {
@@ -155,28 +170,19 @@ export const mapCoinCap = (data: any): Coin => {
         name: data.name,
         category: detectCategory(symbolBase),
         logo: `https://assets.coincap.io/assets/icons/${symbolBase}@2x.png`,
-        currentPrice: currentPrice,
+        currentPrice,
         priceSource: 'live',
         priceUpdatedAt: Date.now(),
         change24h: change,
-        spread: currentPrice * 0.001,
         history: [],
-        marketCap: (parseFloat(data.marketCapUsd) / 1e9).toFixed(2) + 'B',
-        vol24h: (parseFloat(data.volumeUsd24Hr) / 1e6).toFixed(1) + 'M',
-        dominance: 0,
-        sentiment: isBullish ? 'Bullish' : 'Bearish',
-        trend: isBullish ? 'Uptrend' : 'Downtrend',
-        whaleActivity: 'Normal',
-        technicalRating: 'Neutral',
-        fundamentalScore: 65,
-        volatility: 'Medium',
-        suitability: 'Swing',
-        rsi14: 50,
-        nextSupport: currentPrice * 0.9,
-        nextResistance: currentPrice * 1.1,
-        athDistance: 0,
-        holdersChange: 0,
-        prediction1d: currentPrice * (isBullish ? 1.02 : 0.98),
-        prediction1w: currentPrice * (isBullish ? 1.08 : 0.92)
+        marketCap: formatCompactUsd(finiteNumber(data.marketCapUsd)),
+        marketCapProvider: finiteNumber(data.marketCapUsd) !== undefined ? 'coincap' : undefined,
+        vol24h: formatCompactUsd(finiteNumber(data.volumeUsd24Hr)),
+        marketCapToFdv: calculateMarketCapToFdv(
+            data.marketCapUsd,
+            finiteNumber(data.priceUsd) && finiteNumber(data.maxSupply)
+                ? Number(data.priceUsd) * Number(data.maxSupply)
+                : undefined
+        )
     };
 };

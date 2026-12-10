@@ -137,7 +137,7 @@ const SignalPanel: React.FC<Props> = ({
                   scanReady={scanReady}
                   isScanning={isScanning}
                   scanError={scanError}
-                  calendarApiUrl={appConfig.calendarApiUrl}
+                  calendarApiUrls={appConfig.calendarApiUrls ?? (appConfig.calendarApiUrl ? [appConfig.calendarApiUrl] : [])}
               />;
           case 'ACTIVE': 
               return <ActiveSignalsTab 

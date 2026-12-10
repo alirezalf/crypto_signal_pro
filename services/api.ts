@@ -1,7 +1,11 @@
-import { Coin, StrategyConfig, Candle, TimeFrame, EconomicEvent, OrderBookEntry, RecentTrade } from '../types';
+import { Coin, StrategyConfig, Candle, TimeFrame, EconomicEvent, OrderBookEntry, RecentTrade, CryptoNewsItem } from '../types';
 import { generateCandles, getCandleDuration } from './mockData';
-import { API_PROVIDERS, DEFAULT_ECONOMIC_CALENDAR_URL } from '../constants';
-import { mapBinance, mapBybit, mapCoinMarketCap, mapKuCoin } from './mappers';
+import {
+    API_PROVIDERS,
+    DEFAULT_ECONOMIC_CALENDAR_URL,
+    NEWS_FEED_PROVIDERS
+} from '../constants';
+import { mapBinance, mapBybit, mapCoinGecko, mapCoinMarketCap, mapKuCoin } from './mappers';
 
 // --- ROBUST FETCH WITH TIMEOUT & PROXY FALLBACK ---
 export const fetchWithRetry = async (
@@ -57,6 +61,81 @@ export const fetchWithRetry = async (
 };
 
 // --- MARKET DATA FETCHING (List of Coins) ---
+const COINGECKO_MARKETS_URL = 'https://api.coingecko.com/api/v3/coins/markets?vs_currency=usd&order=market_cap_desc&per_page=250&page=1&sparkline=false';
+let coinGeckoMarketCache: { coins: Map<string, Coin>; expiresAt: number } | null = null;
+let coinGeckoMarketRequest: Promise<Map<string, Coin> | null> | null = null;
+let coinGeckoRetryAfter = 0;
+
+const fetchCoinGeckoMarketInfo = (): Promise<Map<string, Coin> | null> => {
+    if (coinGeckoMarketCache && coinGeckoMarketCache.expiresAt > Date.now()) {
+        return Promise.resolve(coinGeckoMarketCache.coins);
+    }
+    if (coinGeckoMarketRequest) return coinGeckoMarketRequest;
+    if (coinGeckoRetryAfter > Date.now()) return Promise.resolve(null);
+
+    coinGeckoMarketRequest = fetchWithRetry(COINGECKO_MARKETS_URL, 1, 8000, false, 'no-store')
+        .then((response: unknown) => {
+            if (!Array.isArray(response)) throw new Error('CoinGecko returned an unsupported market-list response');
+            const groupedCoins = new Map<string, Coin[]>();
+            for (const record of response) {
+                const coin = mapCoinGecko(record);
+                if (!coin) continue;
+                const matches = groupedCoins.get(coin.symbol) ?? [];
+                matches.push(coin);
+                groupedCoins.set(coin.symbol, matches);
+            }
+            const coins = new Map(
+                [...groupedCoins.entries()]
+                    .filter(([, matches]) => matches.length === 1)
+                    .map(([symbol, matches]) => [symbol, matches[0]])
+            );
+            if (coins.size === 0) throw new Error('CoinGecko returned no valid market records');
+
+            coinGeckoRetryAfter = 0;
+            coinGeckoMarketCache = { coins, expiresAt: Date.now() + 5 * 60_000 };
+            return coins;
+        })
+        .catch(error => {
+            coinGeckoRetryAfter = Date.now() + 60_000;
+            console.warn('CoinGecko ATH and market-cap enrichment is unavailable:', error);
+            return null;
+        })
+        .finally(() => { coinGeckoMarketRequest = null; });
+
+    return coinGeckoMarketRequest;
+};
+
+const enrichMarketCoinsWithCoinGecko = async (coins: Coin[]): Promise<Coin[]> => {
+    const metadata = await fetchCoinGeckoMarketInfo();
+    if (!metadata) return coins;
+
+    return coins.map(coin => {
+        const info = metadata.get(coin.symbol);
+        if (!info) return coin;
+
+        const athPrice = coin.athPrice ?? info.athPrice;
+        const marketCap = coin.marketCap && coin.marketCap !== 'N/A' ? coin.marketCap : info.marketCap;
+        const marketCapProvider = coin.marketCap && coin.marketCap !== 'N/A'
+            ? coin.marketCapProvider ?? coin.marketDataProvider
+            : info.marketCapProvider;
+
+        return {
+            ...coin,
+            name: coin.name === coin.symbol.replace(/USDT$/, '') ? info.name : coin.name,
+            logo: coin.logo.includes('assets.coincap.io') ? info.logo : coin.logo,
+            marketCap,
+            marketCapProvider,
+            marketCapToFdv: coin.marketCapToFdv ?? info.marketCapToFdv,
+            athPrice,
+            athProvider: coin.athPrice ? coin.athProvider : info.athProvider,
+            athDistance: athPrice && coin.currentPrice > 0 &&
+                Number.isFinite((coin.currentPrice / athPrice - 1) * 100)
+                ? (coin.currentPrice / athPrice - 1) * 100
+                : undefined
+        };
+    });
+};
+
 export const fetchMarketData = async (config?: StrategyConfig): Promise<Coin[]> => {
     let providers = [...API_PROVIDERS];
     if (config?.activeApiId) {
@@ -101,7 +180,7 @@ export const fetchMarketData = async (config?: StrategyConfig): Promise<Coin[]> 
                     }
                 }
                 const mappedData = [...uniqueCoins.values()].slice(0, 500);
-                if (mappedData.length > 0) return mappedData;
+                if (mappedData.length > 0) return await enrichMarketCoinsWithCoinGecko(mappedData);
             } catch (error) {
                 console.warn(`Market data provider ${provider.name} failed:`, error);
             }
@@ -427,79 +506,194 @@ export const searchCoinsOnAPI = async (query: string): Promise<Coin[]> => {
     return [];
 };
 
-export const fetchCryptoNews = async (): Promise<{id:string, title:string, sentiment: string}[]> => {
-    return [];
+const decodeXmlText = (value: string): string => value
+    .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1')
+    .replace(/&#x([0-9a-f]+);/gi, (_match, code: string) => {
+        const point = Number.parseInt(code, 16);
+        return point <= 0x10ffff ? String.fromCodePoint(point) : '';
+    })
+    .replace(/&#(\d+);/g, (_match, code: string) => {
+        const point = Number.parseInt(code, 10);
+        return point <= 0x10ffff ? String.fromCodePoint(point) : '';
+    })
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;|&#39;/g, '\'')
+    .replace(/<[^>]*>/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+const readXmlElement = (xml: string, name: string): string => {
+    const element = xml.match(new RegExp(`<${name}\\b[^>]*>([\\s\\S]*?)<\\/${name}\\s*>`, 'i'));
+    return element?.[1] ?? '';
+};
+
+const parseNewsFeed = (xml: string, providerId: string): CryptoNewsItem[] => {
+    const provider = NEWS_FEED_PROVIDERS.find(item => item.id === providerId);
+    if (!provider || !/<(?:rss|feed)\b/i.test(xml)) return [];
+
+    return [...xml.matchAll(/<(item|entry)\b[^>]*>([\s\S]*?)<\/\1\s*>/gi)]
+        .flatMap((match, index) => {
+            const itemXml = match[2];
+            const title = decodeXmlText(readXmlElement(itemXml, 'title'));
+            if (!title) return [];
+
+            const linkElement = itemXml.match(/<link\b([^>]*)>([\s\S]*?)<\/link\s*>/i);
+            const selfClosingLink = itemXml.match(/<link\b([^>]*)\/\s*>/i);
+            const linkAttributes = linkElement?.[1] ?? selfClosingLink?.[1] ?? '';
+            const href = linkAttributes.match(/\bhref=["']([^"']+)["']/i)?.[1];
+            const linkText = decodeXmlText(linkElement?.[2] ?? '');
+            let url: string | undefined;
+            try {
+                const candidate = new URL(href ?? linkText);
+                if (candidate.protocol === 'https:' || candidate.protocol === 'http:') {
+                    url = candidate.href;
+                }
+            } catch {
+                url = undefined;
+            }
+
+            const guid = decodeXmlText(readXmlElement(itemXml, 'guid') || readXmlElement(itemXml, 'id'));
+            return [{
+                id: `${providerId}:${guid || url || `${title}:${index}`}`,
+                title,
+                source: provider.name,
+                url
+            }];
+        })
+        .slice(0, 30);
+};
+
+export const fetchCryptoNews = async (
+    providerOrder: string[] = NEWS_FEED_PROVIDERS.map(provider => provider.id)
+): Promise<CryptoNewsItem[]> => {
+    const providers = [...new Set(providerOrder.filter(provider =>
+        NEWS_FEED_PROVIDERS.some(source => source.id === provider)
+    ))];
+    if (providers.length === 0) throw new Error('No valid news providers are configured.');
+
+    const failures: string[] = [];
+    for (const provider of providers) {
+        const source = NEWS_FEED_PROVIDERS.find(item => item.id === provider)!;
+        try {
+            const response = await fetch(
+                `/api/market/news?provider=${encodeURIComponent(provider)}`,
+                { cache: 'no-store' }
+            );
+            let payload: unknown;
+            try {
+                payload = await response.json();
+            } catch {
+                throw new Error(`News provider ${source.name} returned invalid JSON.`);
+            }
+            if (!response.ok) {
+                const message = payload && typeof payload === 'object' && 'error' in payload &&
+                    typeof payload.error === 'string'
+                    ? payload.error
+                    : `News provider ${source.name} returned HTTP ${response.status}`;
+                throw new Error(message);
+            }
+            const xml = payload && typeof payload === 'object' && 'data' in payload &&
+                payload.data && typeof payload.data === 'object' &&
+                'xml' in payload.data && typeof payload.data.xml === 'string'
+                ? payload.data.xml
+                : '';
+            const items = parseNewsFeed(xml, provider);
+            if (items.length === 0) throw new Error(`News provider ${source.name} returned no valid headlines.`);
+            return items;
+        } catch (error) {
+            failures.push(error instanceof Error ? error.message : `News provider ${source.name} failed.`);
+        }
+    }
+
+    throw new Error(failures.join('; '));
 };
 
 // --- ECONOMIC CALENDAR FETCHING ---
 export const fetchEconomicEvents = async (
-    customUrl?: string,
+    customUrl?: string | string[],
     now = Date.now()
 ): Promise<EconomicEvent[]> => {
     if (!customUrl) return [];
+    const sourceUrls = [...new Set((Array.isArray(customUrl) ? customUrl : [customUrl])
+        .map(url => url.trim())
+        .filter(Boolean))];
+    if (sourceUrls.length === 0) return [];
 
-    let data: unknown;
-    if (customUrl === DEFAULT_ECONOMIC_CALENDAR_URL) {
-        const response = await fetch('/api/market/economic-calendar', { cache: 'no-store' });
-        let payload: unknown;
+    const failures: Error[] = [];
+    for (const sourceUrl of sourceUrls) {
         try {
-            payload = await response.json();
-        } catch {
-            throw new Error('Economic calendar endpoint returned invalid JSON.');
+            let data: unknown;
+            if (sourceUrl === DEFAULT_ECONOMIC_CALENDAR_URL) {
+                const response = await fetch('/api/market/economic-calendar', { cache: 'no-store' });
+                let payload: unknown;
+                try {
+                    payload = await response.json();
+                } catch {
+                    throw new Error('Economic calendar endpoint returned invalid JSON.');
+                }
+                if (!response.ok) {
+                    const message = payload && typeof payload === 'object' && 'error' in payload
+                        && typeof payload.error === 'string'
+                        ? payload.error
+                        : `Economic calendar endpoint returned HTTP ${response.status}`;
+                    throw new Error(message);
+                }
+                data = payload && typeof payload === 'object' && 'data' in payload
+                    ? payload.data
+                    : undefined;
+            } else {
+                data = await fetchWithRetry(sourceUrl, 0, 5000, false, 'no-store');
+            }
+            if (!Array.isArray(data)) {
+                throw new Error('Economic calendar feed returned an unsupported format.');
+            }
+
+            const events = data.flatMap((item): (EconomicEvent & { timestamp: number })[] => {
+                if (!item || typeof item !== 'object') return [];
+                const event = item as Record<string, unknown>;
+                const dateValue = typeof event.date === 'string'
+                    ? event.date
+                    : typeof event.time === 'string'
+                        ? event.time
+                        : null;
+                const title = typeof event.title === 'string'
+                    ? event.title
+                    : typeof event.name === 'string'
+                        ? event.name
+                        : null;
+                const currency = typeof event.country === 'string'
+                    ? event.country
+                    : typeof event.currency === 'string'
+                        ? event.currency
+                        : null;
+                const timestamp = dateValue ? Date.parse(dateValue) : NaN;
+                if (!dateValue || !title || !currency || !Number.isFinite(timestamp)) return [];
+
+                const impact = event.impact === 'High' || event.impact === 'Medium' || event.impact === 'Low'
+                    ? event.impact
+                    : 'Low';
+                return [{ time: dateValue, currency, event: title, impact, timestamp }];
+            });
+
+            if (data.length > 0 && events.length === 0) {
+                throw new Error('Economic calendar feed contained no recognizable events.');
+            }
+
+            return events
+                .filter(event => event.timestamp >= now)
+                .sort((left, right) => left.timestamp - right.timestamp)
+                .slice(0, 5)
+                .map(({ timestamp: _timestamp, ...event }) => event);
+        } catch (error) {
+            failures.push(error instanceof Error ? error : new Error('Economic calendar source failed.'));
         }
-        if (!response.ok) {
-            const message = payload && typeof payload === 'object' && 'error' in payload
-                && typeof payload.error === 'string'
-                ? payload.error
-                : `Economic calendar endpoint returned HTTP ${response.status}`;
-            throw new Error(message);
-        }
-        data = payload && typeof payload === 'object' && 'data' in payload
-            ? payload.data
-            : undefined;
-    } else {
-        data = await fetchWithRetry(customUrl, 1, 4000);
-    }
-    if (!Array.isArray(data)) {
-        throw new Error('Economic calendar feed returned an unsupported format.');
     }
 
-    const events = data.flatMap((item): (EconomicEvent & { timestamp: number })[] => {
-        if (!item || typeof item !== 'object') return [];
-        const event = item as Record<string, unknown>;
-        const dateValue = typeof event.date === 'string'
-            ? event.date
-            : typeof event.time === 'string'
-                ? event.time
-                : null;
-        const title = typeof event.title === 'string'
-            ? event.title
-            : typeof event.name === 'string'
-                ? event.name
-                : null;
-        const currency = typeof event.country === 'string'
-            ? event.country
-            : typeof event.currency === 'string'
-                ? event.currency
-                : null;
-        const timestamp = dateValue ? Date.parse(dateValue) : NaN;
-        if (!dateValue || !title || !currency || !Number.isFinite(timestamp)) return [];
-
-        const impact = event.impact === 'High' || event.impact === 'Medium' || event.impact === 'Low'
-            ? event.impact
-            : 'Low';
-        return [{ time: dateValue, currency, event: title, impact, timestamp }];
-    });
-
-    if (data.length > 0 && events.length === 0) {
-        throw new Error('Economic calendar feed contained no recognizable events.');
-    }
-
-    return events
-        .filter(event => event.timestamp >= now)
-        .sort((left, right) => left.timestamp - right.timestamp)
-        .slice(0, 5)
-        .map(({ timestamp: _timestamp, ...event }) => event);
+    if (failures.length === 1) throw failures[0];
+    throw new Error(`All configured economic calendar sources failed: ${failures.map(error => error.message).join('; ')}`);
 };
 
 // --- CANDLE HISTORY HELPERS ---

@@ -32,6 +32,8 @@ export interface MarketScanRequest {
     strategy: StrategyType;
     timeFrame: TimeFrame;
     strategyWeights?: StrategyWeights;
+    learningAdjustment?: number;
+    learningSampleCount?: number;
     autoTrackingEnabled: boolean;
 }
 
@@ -109,7 +111,9 @@ export const evaluateMarketCoin = (
     timeFrame: TimeFrame,
     strategyWeights?: StrategyWeights,
     autoTrackingEnabled = false,
-    now = Date.now()
+    now = Date.now(),
+    learningAdjustment = 1,
+    learningSampleCount = 0
 ): MarketScanEvaluation => {
     if (
         !hasReliableCandleHistory(candles) ||
@@ -121,7 +125,9 @@ export const evaluateMarketCoin = (
 
     const processedCandles = processIndicators(candles, config);
     const signal = analyzeMarket(processedCandles, config, strategy, strategyWeights, {
-        includeBacktest: false
+        includeBacktest: false,
+        confidenceAdjustment: learningAdjustment,
+        learningSampleCount
     });
     const candidate = signal.type !== SignalType.NEUTRAL && isValidTradeSetup(signal)
         ? {
@@ -142,7 +148,9 @@ export const evaluateMarketCoin = (
         const closedCandle = closedCandles[closedCandles.length - 1];
         if (closedCandle && closedCandles.length >= 50) {
             const closedSignal = analyzeMarket(closedCandles, config, strategy, strategyWeights, {
-                includeBacktest: false
+                includeBacktest: false,
+                confidenceAdjustment: learningAdjustment,
+                learningSampleCount
             });
             if (isValidTradeSetup(closedSignal)) {
                 autoSignal = {

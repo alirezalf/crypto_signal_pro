@@ -29,7 +29,9 @@ export const useMarketAnalysis = (
   onAutoSignalTriggered?: (signal: SentSignal) => void,
   strategyWeights?: StrategyWeights,
   canAutoTrack: boolean = false,
-  isScannerEnabled: boolean = true
+  isScannerEnabled: boolean = true,
+  learningAdjustment = 1,
+  learningSampleCount = 0
 ) => {
   const [marketData, setMarketData] = useState<Record<string, MarketDataState>>({});
   
@@ -50,7 +52,9 @@ export const useMarketAnalysis = (
       isAutoTradingEnabled,
       onAutoSignalTriggered,
       canAutoTrack,
-      isScannerEnabled
+      isScannerEnabled,
+      learningAdjustment,
+      learningSampleCount
   );
   
   // Delegate WebSocket Stream Logic
@@ -60,8 +64,12 @@ export const useMarketAnalysis = (
   const historyRef = useRef<Record<string, Candle[]>>({});
   const historyLimitRef = useRef(config.backtestCandles);
   const timeFrameRef = useRef<TimeFrame>(timeFrame);
-  const analysisContextRef = useRef({ config, strategy, strategyWeights });
-  analysisContextRef.current = { config, strategy, strategyWeights };
+  const analysisContextRef = useRef({
+      config, strategy, strategyWeights, learningAdjustment, learningSampleCount
+  });
+  analysisContextRef.current = {
+      config, strategy, strategyWeights, learningAdjustment, learningSampleCount
+  };
   const coinsRef = useRef<Coin[]>(coins);
   const refreshingHistoryRef = useRef(new Set<string>());
   const isMountedRef = useRef(true);
@@ -136,10 +144,19 @@ export const useMarketAnalysis = (
                     historyRef.current[coinId] = realCandles;
                     
                     // Heavy calculation in async to not block UI
-                    const { config: latestConfig, strategy: latestStrategy, strategyWeights: latestWeights } =
+                    const {
+                        config: latestConfig,
+                        strategy: latestStrategy,
+                        strategyWeights: latestWeights,
+                        learningAdjustment: latestLearningAdjustment,
+                        learningSampleCount: latestLearningSampleCount
+                    } =
                         analysisContextRef.current;
                     const processedReal = processIndicators(realCandles, latestConfig);
-                    const signalReal = analyzeMarket(processedReal, latestConfig, latestStrategy, latestWeights);
+                    const signalReal = analyzeMarket(processedReal, latestConfig, latestStrategy, latestWeights, {
+                        confidenceAdjustment: latestLearningAdjustment,
+                        learningSampleCount: latestLearningSampleCount
+                    });
                     
                     setMarketData(prev => ({
                         ...prev,
@@ -169,7 +186,10 @@ export const useMarketAnalysis = (
           const processed = processIndicators(candles, config);
           updates[coinId] = {
               candles: processed,
-              signal: analyzeMarket(processed, config, strategy, strategyWeights),
+              signal: analyzeMarket(processed, config, strategy, strategyWeights, {
+                  confidenceAdjustment: learningAdjustment,
+                  learningSampleCount
+              }),
               lastPrice: processed[processed.length - 1].close,
               updatedAt: Date.now(),
               priceSource: 'history'
@@ -178,7 +198,7 @@ export const useMarketAnalysis = (
       if (Object.keys(updates).length) {
           setMarketData(prev => ({ ...prev, ...updates }));
       }
-  }, [activeTabs, config, strategy, strategyWeights]);
+  }, [activeTabs, config, strategy, strategyWeights, learningAdjustment, learningSampleCount]);
 
   // --- 2. PROCESSING LOOP (THROTTLED & ROBUST) ---
   useEffect(() => {
@@ -236,14 +256,23 @@ export const useMarketAnalysis = (
                                   refreshedCandles.length === 0
                               ) return;
                               historyRef.current[coinId] = refreshedCandles;
-                              const { config: latestConfig, strategy: latestStrategy, strategyWeights: latestWeights } =
+                              const {
+                                  config: latestConfig,
+                                  strategy: latestStrategy,
+                                  strategyWeights: latestWeights,
+                                  learningAdjustment: latestLearningAdjustment,
+                                  learningSampleCount: latestLearningSampleCount
+                              } =
                                   analysisContextRef.current;
                               const processed = processIndicators(refreshedCandles, latestConfig);
                               setMarketData(prev => ({
                                   ...prev,
                                   [coinId]: {
                                       candles: processed,
-                                      signal: analyzeMarket(processed, latestConfig, latestStrategy, latestWeights),
+                                      signal: analyzeMarket(processed, latestConfig, latestStrategy, latestWeights, {
+                                          confidenceAdjustment: latestLearningAdjustment,
+                                          learningSampleCount: latestLearningSampleCount
+                                      }),
                                       lastPrice: processed[processed.length - 1].close,
                                       updatedAt: Date.now(),
                                       priceSource: 'history'
@@ -282,7 +311,10 @@ export const useMarketAnalysis = (
 
               // Re-calculate Indicators
               const processed = processIndicators(candles, config);
-              const signal = analyzeMarket(processed, config, strategy, strategyWeights);
+              const signal = analyzeMarket(processed, config, strategy, strategyWeights, {
+                  confidenceAdjustment: learningAdjustment,
+                  learningSampleCount
+              });
 
               updatesToApply[coinId] = {
                   candles: processed, 
@@ -304,7 +336,7 @@ export const useMarketAnalysis = (
       }, 250);
 
       return () => clearInterval(loop);
-  }, [config, strategy, strategyWeights]);
+  }, [config, strategy, strategyWeights, learningAdjustment, learningSampleCount]);
 
   return {
       marketData,

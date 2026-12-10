@@ -19,7 +19,7 @@ interface Props {
     scanReady?: number;
     isScanning?: boolean;
     scanError?: string | null;
-    calendarApiUrl?: StrategyConfig['calendarApiUrl'];
+    calendarApiUrls?: StrategyConfig['calendarApiUrls'];
 }
 
 const getScanStatusLabel = (status?: string | null) => {
@@ -43,7 +43,7 @@ const MonitorTab: React.FC<Props> = ({
     liveStats, autoSignalEnabled, autoTrackingReady, scanningCoin,
     potentialCandidates, setActiveTab, onOpenChart, onOpenGuide, scanProgress, scanTotal,
     scanReady, isScanning, scanError,
-    calendarApiUrl
+    calendarApiUrls
 }) => {
     const stats = liveStats || { totalClosed: 0, wins: 0, losses: 0, winRate: 0, activeCount: 0 };
 
@@ -181,7 +181,7 @@ const MonitorTab: React.FC<Props> = ({
                     {scanError}
                 </div>
             )}
-            <EconomicCalendar apiUrl={calendarApiUrl} onOpenGuide={onOpenGuide} />
+            <EconomicCalendar apiUrls={calendarApiUrls} onOpenGuide={onOpenGuide} />
         </div>
     );
 };

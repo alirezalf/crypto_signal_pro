@@ -100,13 +100,15 @@ export interface ExperimentalScenario {
 
 export interface InternalLearningState {
     enabled: boolean;
+    calibrationVersion?: number;
     history: LearningOutcomeRecord[];
     reviewedSignals: ReviewedSignalRecord[];
     experimentalScenarios: ExperimentalScenario[];
 }
 
 export const EMPTY_LEARNING_STATE: InternalLearningState = {
-    enabled: false,
+    enabled: true,
+    calibrationVersion: 1,
     history: [],
     reviewedSignals: [],
     experimentalScenarios: []

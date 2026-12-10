@@ -1,54 +1,40 @@
-
 import React from 'react';
 import { StrategyConfig } from '../types';
-import { Server, Database } from 'lucide-react';
+import { Server } from 'lucide-react';
 import { EXCHANGES } from '../constants';
 
 interface Props {
   config: StrategyConfig;
-  setConfig: (c: StrategyConfig) => void;
+  setConfig: (config: StrategyConfig) => void;
 }
 
 const DataSourceSelector: React.FC<Props> = ({ config, setConfig }) => {
-  return (
-    <div className="flex flex-col gap-1 bg-gray-900 border border-gray-800 rounded-lg px-2 py-1 text-[10px] min-w-[120px]">
-        {/* Exchange Selector */}
-        <div className="flex items-center justify-between gap-2 border-b border-gray-800 pb-1">
-            <div className="flex items-center gap-1.5">
-                <Server size={10} className="text-blue-500" />
-                <select 
-                    value={config.exchange} 
-                    onChange={(e) => setConfig({...config, exchange: e.target.value})}
-                    className="bg-transparent text-gray-300 focus:outline-none cursor-pointer border-none appearance-none font-bold w-16 truncate bg-[#111827]"
-                    style={{ backgroundColor: '#111827', color: 'white' }}
-                >
-                    {EXCHANGES.map(ex => (
-                        <option key={ex.id} value={ex.id} className="bg-gray-900 text-white">
-                            {ex.name}
-                        </option>
-                    ))}
-                </select>
-            </div>
-            {EXCHANGES.find(e => e.id === config.exchange)?.status === 'Operational' ? 
-                <div className="w-1.5 h-1.5 rounded-full bg-green-500 shadow-[0_0_5px_rgba(34,197,94,0.5)]"></div> : 
-                <div className="w-1.5 h-1.5 rounded-full bg-yellow-500"></div>
-            }
-        </div>
+  const selectedExchange = EXCHANGES.find(exchange => exchange.id === config.exchange);
+  const isOperational = selectedExchange?.status === 'Operational';
 
-        {/* API Source Selector */}
-        <div className="flex items-center gap-1.5 pt-0.5">
-            <Database size={10} className="text-purple-500" />
-            <select 
-                value={config.apiSource} 
-                onChange={(e) => setConfig({...config, apiSource: e.target.value as any})}
-                className="bg-transparent text-gray-400 focus:outline-none cursor-pointer border-none appearance-none w-full hover:text-white transition-colors bg-[#111827]"
-                style={{ backgroundColor: '#111827', color: '#9ca3af' }}
-            >
-                <option value="WebSocket" className="bg-gray-900 text-white">WebSocket</option>
-                <option value="REST" className="bg-gray-900 text-white">REST API</option>
-                <option value="Mock" className="bg-gray-900 text-white">Simulation</option>
-            </select>
-        </div>
+  return (
+    <div className="flex h-8 min-w-[116px] max-w-[150px] shrink-0 items-center gap-1.5 rounded-lg border border-gray-700 bg-gray-950 px-2">
+      <Server size={13} className="shrink-0 text-blue-400" />
+      <select
+        value={config.exchange}
+        onChange={event => setConfig({ ...config, exchange: event.target.value })}
+        className="h-full min-w-0 flex-1 cursor-pointer truncate bg-transparent text-[11px] font-semibold text-gray-200 outline-none"
+        aria-label="انتخاب صرافی"
+        title="انتخاب صرافی"
+      >
+        {EXCHANGES.map(exchange => (
+          <option key={exchange.id} value={exchange.id} className="bg-gray-900 text-white">
+            {exchange.name}
+          </option>
+        ))}
+      </select>
+      <span
+        className={`h-1.5 w-1.5 shrink-0 rounded-full ${
+          isOperational ? 'bg-green-500 shadow-[0_0_5px_rgba(34,197,94,0.5)]' : 'bg-yellow-500'
+        }`}
+        title={isOperational ? 'صرافی در دسترس' : 'وضعیت صرافی نامشخص'}
+        aria-label={isOperational ? 'صرافی در دسترس' : 'وضعیت صرافی نامشخص'}
+      />
     </div>
   );
 };

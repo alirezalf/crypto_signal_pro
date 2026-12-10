@@ -7,8 +7,15 @@ import { useOrderBookData } from './useOrderBookData';
 import { useAppPersistence } from './useAppPersistence';
 import { useTelegram } from './useTelegram';
 import { authService } from '../services/authService';
-import { API_PROVIDERS, DEFAULT_ECONOMIC_CALENDAR_URL } from '../constants';
+import {
+    API_PROVIDERS,
+    DEFAULT_ECONOMIC_CALENDAR_URL,
+    DEFAULT_NEWS_FALLBACK_PROVIDER_IDS,
+    DEFAULT_NEWS_PROVIDER_ID,
+    NEWS_FEED_PROVIDERS
+} from '../constants';
 import { DEFAULT_DASHBOARD_VISIBILITY } from '../services/serverStorage';
+import { getStrategyConfidenceAdjustment } from '../services/internalLearning';
 
 export const useAppController = () => {
     // --- AUTH STATE ---
@@ -107,7 +114,10 @@ export const useAppController = () => {
         riskRewardRatio: 2, investmentAmount: 1000, leverage: 10, slippage: 0.05, tradingFees: 0.1,
         riskPerTradePercent: 1,
         exchange: 'binance', apiSource: 'WebSocket', activeApiId: 'binance', backtestCandles: 300,
-        calendarApiUrl: DEFAULT_ECONOMIC_CALENDAR_URL
+        calendarApiUrl: DEFAULT_ECONOMIC_CALENDAR_URL,
+        calendarApiUrls: [DEFAULT_ECONOMIC_CALENDAR_URL],
+        newsPrimaryProvider: DEFAULT_NEWS_PROVIDER_ID,
+        newsFallbackProviders: [...DEFAULT_NEWS_FALLBACK_PROVIDER_IDS]
     });
 
     const [telegramConfig, setTelegramConfig] = useState<TelegramConfig>({
@@ -132,9 +142,28 @@ export const useAppController = () => {
                     2,
                     Math.min(100, Number.isInteger(loadedStrategyConfig.macdSlow) ? loadedStrategyConfig.macdSlow : 26)
                 );
+                const calendarApiUrls = Array.isArray(loadedStrategyConfig.calendarApiUrls)
+                    ? loadedStrategyConfig.calendarApiUrls.filter(url => typeof url === 'string')
+                    : [loadedStrategyConfig.calendarApiUrl ?? DEFAULT_ECONOMIC_CALENDAR_URL];
+                const newsPrimaryProvider = NEWS_FEED_PROVIDERS.some(
+                    provider => provider.id === loadedStrategyConfig.newsPrimaryProvider
+                )
+                    ? loadedStrategyConfig.newsPrimaryProvider!
+                    : DEFAULT_NEWS_PROVIDER_ID;
+                const newsFallbackProviders = Array.isArray(loadedStrategyConfig.newsFallbackProviders)
+                    ? loadedStrategyConfig.newsFallbackProviders.filter(
+                        provider => NEWS_FEED_PROVIDERS.some(item => item.id === provider) &&
+                            provider !== newsPrimaryProvider
+                    )
+                    : NEWS_FEED_PROVIDERS
+                        .map(provider => provider.id)
+                        .filter(provider => provider !== newsPrimaryProvider);
                 setConfig({
                     ...loadedStrategyConfig,
-                    calendarApiUrl: loadedStrategyConfig.calendarApiUrl ?? DEFAULT_ECONOMIC_CALENDAR_URL,
+                    calendarApiUrl: loadedStrategyConfig.calendarApiUrl ?? calendarApiUrls[0] ?? '',
+                    calendarApiUrls,
+                    newsPrimaryProvider,
+                    newsFallbackProviders,
                     activeApiId: loadedStrategyConfig.customApiUrl
                         ? loadedStrategyConfig.activeApiId
                         : API_PROVIDERS.some(provider => provider.id === loadedStrategyConfig.activeApiId)
@@ -185,6 +214,12 @@ export const useAppController = () => {
     const onAutoSignalTriggered = useCallback((signal: SentSignal) => {
         addSignal(signal);
     }, [addSignal]);
+    const learningCalibration = getStrategyConfidenceAdjustment(
+        learningState.history,
+        strategy,
+        timeFrame,
+        learningState.enabled
+    );
 
     const {
         marketData,
@@ -198,7 +233,9 @@ export const useAppController = () => {
     } = useMarketAnalysis(
         marketCoins, openTabs, config, strategy, timeFrame, autoSignalEnabled, onAutoSignalTriggered, strategyWeights,
         isAuthenticated && trackingReady,
-        isAuthenticated
+        isAuthenticated,
+        learningCalibration.adjustment,
+        learningCalibration.sampleCount
     );
 
     useEffect(() => {

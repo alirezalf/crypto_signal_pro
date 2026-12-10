@@ -88,6 +88,8 @@ test('PHP shared-host API preserves authenticated local API behavior', {
     };
 
     assert.equal((await request('/api/auth/setup-status')).setupRequired, true);
+    const unsupportedNewsProvider = await request('/api/market/news?provider=invalid', { status: 400 });
+    assert.equal(unsupportedNewsProvider.error, 'Unsupported news provider');
     const setup = await request('/api/auth/setup', {
         method: 'POST',
         body: { username: 'مدیر تست', password: 'secure passphrase' },

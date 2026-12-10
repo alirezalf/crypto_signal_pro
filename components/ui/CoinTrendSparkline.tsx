@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Coin, TimeFrame } from '../../types';
+import { Candle, Coin, TimeFrame } from '../../types';
 import { fetchCandleHistory } from '../../services/api';
 
 interface Props {
@@ -7,20 +7,35 @@ interface Props {
     width: number;
     height: number;
     className?: string;
+    candleLimit?: number;
+    onCandlesLoaded?: (coinId: string, candles: Candle[]) => void;
 }
 
 interface CachedTrend {
-    prices: number[];
+    candles: Candle[];
     expiresAt: number;
 }
 
 const trendCache = new Map<string, CachedTrend>();
-const inFlightRequests = new Map<string, Promise<number[]>>();
+const inFlightRequests = new Map<string, Promise<Candle[]>>();
 const visibilityCallbacks = new Map<Element, () => void>();
 let visibilityObserver: IntersectionObserver | null = null;
 
 const validPrices = (prices: number[]): number[] =>
     prices.filter(price => Number.isFinite(price) && price > 0);
+
+const validCandles = (candles: Candle[]): Candle[] => candles
+    .filter(candle =>
+        !candle.dataQuality &&
+        [candle.timestamp, candle.open, candle.high, candle.low, candle.close, candle.volume]
+            .every(Number.isFinite) &&
+        candle.open > 0 &&
+        candle.high >= Math.max(candle.open, candle.close) &&
+        candle.low > 0 &&
+        candle.low <= Math.min(candle.open, candle.close) &&
+        candle.volume >= 0
+    )
+    .sort((left, right) => left.timestamp - right.timestamp);
 
 const observeVisibility = (element: Element, callback: () => void): (() => void) => {
     if (typeof IntersectionObserver === 'undefined') {
@@ -45,45 +60,48 @@ const observeVisibility = (element: Element, callback: () => void): (() => void)
     };
 };
 
-const loadTrend = (coin: Props['coin']): Promise<number[]> => {
-    const cached = trendCache.get(coin.id);
-    if (cached && cached.expiresAt > Date.now()) return Promise.resolve(cached.prices);
+const loadTrend = (coin: Props['coin'], candleLimit: number): Promise<Candle[]> => {
+    const requestKey = `${coin.id}:${candleLimit}`;
+    const cached = trendCache.get(requestKey);
+    if (cached && cached.expiresAt > Date.now()) return Promise.resolve(cached.candles);
 
-    const pending = inFlightRequests.get(coin.id);
+    const pending = inFlightRequests.get(requestKey);
     if (pending) return pending;
 
     const request = fetchCandleHistory(
         coin,
         TimeFrame.D1,
-        7,
+        candleLimit,
         {
             scannerMode: true,
             allowShortHistory: true,
             preferredApiId: coin.marketDataProvider
         }
     ).then(candles => {
-        const prices = candles
-            .filter(candle => !candle.dataQuality)
-            .sort((left, right) => left.timestamp - right.timestamp)
-            .slice(-7)
-            .map(candle => candle.close)
-            .filter(price => Number.isFinite(price) && price > 0);
-        trendCache.set(coin.id, {
-            prices,
-            expiresAt: Date.now() + (prices.length > 1 ? 10 * 60_000 : 60_000)
+        const valid = validCandles(candles).slice(-candleLimit);
+        trendCache.set(requestKey, {
+            candles: valid,
+            expiresAt: Date.now() + (valid.length > 1 ? 10 * 60_000 : 60_000)
         });
-        return prices;
+        return valid;
     }).catch(error => {
-        console.warn(`Seven-day price history unavailable for ${coin.symbol}:`, error);
-        trendCache.set(coin.id, { prices: [], expiresAt: Date.now() + 60_000 });
+        console.warn(`Daily price history unavailable for ${coin.symbol}:`, error);
+        trendCache.set(requestKey, { candles: [], expiresAt: Date.now() + 60_000 });
         return [];
-    }).finally(() => inFlightRequests.delete(coin.id));
+    }).finally(() => inFlightRequests.delete(requestKey));
 
-    inFlightRequests.set(coin.id, request);
+    inFlightRequests.set(requestKey, request);
     return request;
 };
 
-const CoinTrendSparkline: React.FC<Props> = ({ coin, width, height, className = '' }) => {
+const CoinTrendSparkline: React.FC<Props> = ({
+    coin,
+    width,
+    height,
+    className = '',
+    candleLimit = 7,
+    onCandlesLoaded
+}) => {
     const containerRef = useRef<HTMLDivElement>(null);
     const providedHistory = useMemo(
         () => coin.historySource === 'live' ? validPrices(coin.history) : [],
@@ -99,32 +117,38 @@ const CoinTrendSparkline: React.FC<Props> = ({ coin, width, height, className = 
         if (providedHistory.length > 1) {
             setPrices(providedHistory);
             setStatus('ready');
-            return;
+            if (!onCandlesLoaded) return;
         }
 
-        const cached = trendCache.get(coin.id);
+        const requestKey = `${coin.id}:${candleLimit}`;
+        const cached = trendCache.get(requestKey);
         if (cached && cached.expiresAt > Date.now()) {
-            setPrices(cached.prices);
-            setStatus(cached.prices.length > 1 ? 'ready' : 'unavailable');
+            const cachedPrices = cached.candles.slice(-7).map(candle => candle.close);
+            if (cachedPrices.length > 1) setPrices(cachedPrices);
+            setStatus(cachedPrices.length > 1 || providedHistory.length > 1 ? 'ready' : 'unavailable');
+            if (cached.candles.length > 0) onCandlesLoaded?.(coin.id, cached.candles);
             return;
         }
 
+        if (providedHistory.length > 1 && !onCandlesLoaded) return;
         const element = containerRef.current;
         if (!element) return;
         return observeVisibility(element, () => setIsVisible(true));
-    }, [coin.id, providedHistory]);
+    }, [coin.id, candleLimit, providedHistory, onCandlesLoaded]);
 
     useEffect(() => {
-        if (!isVisible || providedHistory.length > 1) return;
+        if (!isVisible || (providedHistory.length > 1 && !onCandlesLoaded)) return;
         let active = true;
-        setStatus('loading');
-        void loadTrend(coin).then(history => {
+        if (providedHistory.length <= 1) setStatus('loading');
+        void loadTrend(coin, candleLimit).then(candles => {
             if (!active) return;
-            setPrices(history);
-            setStatus(history.length > 1 ? 'ready' : 'unavailable');
+            const prices = candles.slice(-7).map(candle => candle.close);
+            if (prices.length > 1) setPrices(prices);
+            if (candles.length > 0) onCandlesLoaded?.(coin.id, candles);
+            setStatus(prices.length > 1 || providedHistory.length > 1 ? 'ready' : 'unavailable');
         });
         return () => { active = false; };
-    }, [coin, isVisible, providedHistory]);
+    }, [coin.id, coin.symbol, coin.currentPrice, coin.marketDataProvider, candleLimit, isVisible, providedHistory, onCandlesLoaded]);
 
     const usablePrices = prices.length > 1 ? prices : [];
     const min = usablePrices.length ? Math.min(...usablePrices) : 0;

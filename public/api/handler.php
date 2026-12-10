@@ -435,6 +435,86 @@ function fetchEconomicCalendar(): array
     return $payload;
 }
 
+function fetchNewsFeed(string $provider): array
+{
+    $feeds = [
+        'coindesk' => 'https://www.coindesk.com/arc/outboundfeeds/rss/',
+        'cointelegraph' => 'https://cointelegraph.com/rss',
+        'cryptoslate' => 'https://cryptoslate.com/feed/'
+    ];
+    if (!isset($feeds[$provider])) {
+        throw new ApiError(400, 'Unsupported news provider');
+    }
+
+    $url = $feeds[$provider];
+    $payloadText = false;
+    $status = 0;
+    if (function_exists('curl_init')) {
+        $curl = curl_init($url);
+        if ($curl === false) {
+            throw new ApiError(502, 'News provider is unreachable');
+        }
+        curl_setopt_array($curl, [
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_CONNECTTIMEOUT => 4,
+            CURLOPT_TIMEOUT => 8,
+            CURLOPT_MAXFILESIZE => 2000000,
+            CURLOPT_HTTPHEADER => [
+                'Accept: application/rss+xml, application/atom+xml, application/xml, text/xml'
+            ],
+            CURLOPT_USERAGENT => 'CryptoSignalPro/1.0'
+        ]);
+        $payloadText = curl_exec($curl);
+        $status = (int) curl_getinfo($curl, CURLINFO_RESPONSE_CODE);
+        $curlError = curl_error($curl);
+        curl_close($curl);
+        if ($payloadText === false) {
+            error_log('CryptoSignal news provider request failed: ' . $curlError);
+            throw new ApiError(502, 'News provider is unreachable');
+        }
+    } else {
+        $context = stream_context_create([
+            'http' => [
+                'method' => 'GET',
+                'timeout' => 8,
+                'ignore_errors' => true,
+                'header' => "Accept: application/rss+xml, application/atom+xml, application/xml, text/xml\r\nUser-Agent: CryptoSignalPro/1.0\r\n"
+            ]
+        ]);
+        set_error_handler(static function ($severity, $message) {
+            throw new ErrorException($message, 0, $severity);
+        });
+        try {
+            $payloadText = file_get_contents($url, false, $context);
+            $responseHeaders = $http_response_header ?? [];
+        } catch (Throwable $error) {
+            error_log('CryptoSignal news provider request failed: ' . $error->getMessage());
+            throw new ApiError(502, 'News provider is unreachable');
+        } finally {
+            restore_error_handler();
+        }
+        foreach ($responseHeaders as $header) {
+            if (preg_match('/^HTTP\/\S+\s+(\d{3})/', $header, $matches) === 1) {
+                $status = (int) $matches[1];
+            }
+        }
+    }
+
+    if (!is_string($payloadText) || $status < 200 || $status >= 300) {
+        throw new ApiError(
+            502,
+            $status > 0
+                ? 'News provider ' . $provider . ' returned HTTP ' . $status
+                : 'News provider is unreachable'
+        );
+    }
+    if (strlen($payloadText) > 2000000 || preg_match('/<(?:rss|feed)\b/i', $payloadText) !== 1) {
+        throw new ApiError(502, 'News provider returned invalid feed data');
+    }
+
+    return ['provider' => $provider, 'xml' => $payloadText];
+}
+
 function fetchKucoinMarketResource(string $resource, string $symbol): array
 {
     if (!in_array($resource, ['orderbook', 'trades'], true)
@@ -577,6 +657,11 @@ function runApi(): void
 
     if ($path === '/api/market/economic-calendar' && $method === 'GET') {
         sendJson(200, ['success' => true, 'data' => fetchEconomicCalendar()]);
+    }
+
+    if ($path === '/api/market/news' && $method === 'GET') {
+        $provider = is_string($_GET['provider'] ?? null) ? $_GET['provider'] : '';
+        sendJson(200, ['success' => true, 'data' => fetchNewsFeed($provider)]);
     }
 
     if (in_array($path, ['/api/market/kucoin/orderbook', '/api/market/kucoin/trades'], true)

@@ -39,7 +39,9 @@ export const useCryptoScanner = (
     autoTrackingEnabled: boolean,
     onAutoSignalTriggered?: (signal: SentSignal) => void,
     canAutoTrack = false,
-    scanEnabled = true
+    scanEnabled = true,
+    learningAdjustment = 1,
+    learningSampleCount = 0
 ): CryptoScannerState => {
     const [state, setState] = useState(initialState);
     const coinsRef = useRef(coins);
@@ -114,6 +116,8 @@ export const useCryptoScanner = (
                 strategy,
                 timeFrame,
                 strategyWeights,
+                learningAdjustment,
+                learningSampleCount,
                 autoTrackingEnabled: autoTrackingEnabled && canAutoTrack
             };
             try {
@@ -218,6 +222,8 @@ export const useCryptoScanner = (
         strategy,
         strategyWeights,
         timeFrame,
+        learningAdjustment,
+        learningSampleCount,
         scanEnabled
     ]);
 

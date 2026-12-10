@@ -29,6 +29,7 @@ import DashboardViewModal from './components/DashboardViewModal';
 
 const App: React.FC = () => {
   const ctrl = useAppController();
+  const [marketOverviewView, setMarketOverviewView] = React.useState<'MARKET' | 'PORTFOLIO'>('MARKET');
   const prediction = useChartPrediction(
       ctrl.chartMode === 'PREDICTION' && !ctrl.isOverview,
       ctrl.isOverview ? null : ctrl.activeCoin,
@@ -86,17 +87,34 @@ const App: React.FC = () => {
             setLeftSidebarOpen={ctrl.setLeftSidebarOpen}
             rightSidebarOpen={ctrl.rightSidebarOpen}
             setRightSidebarOpen={ctrl.setRightSidebarOpen}
-            isOverview={ctrl.isOverview}
             showSidebarLeft={ctrl.dashboardVisibility.marketSidebar}
             showSidebarRight={ctrl.dashboardVisibility.signalPanel}
             
-            newsTicker={ctrl.dashboardVisibility.newsTicker ? <NewsTicker /> : null}
+            newsTicker={ctrl.dashboardVisibility.newsTicker ? (
+                <NewsTicker
+                    primaryProvider={ctrl.config.newsPrimaryProvider}
+                    fallbackProviders={ctrl.config.newsFallbackProviders}
+                />
+            ) : null}
             header={
                 <DashboardHeader 
                     coins={ctrl.marketCoins} openTabs={ctrl.openTabs} activeTab={ctrl.activeTab} 
                     onTabSelect={ctrl.setActiveTab} onTabClose={ctrl.handleCloseTab} 
+                    marketOverviewView={marketOverviewView}
+                    onMarketViewChange={view => {
+                        setMarketOverviewView(view);
+                        ctrl.setActiveTab('OVERVIEW');
+                    }}
                     onOpenSidebar={() => ctrl.setLeftSidebarOpen(!ctrl.leftSidebarOpen)} 
+                    leftSidebarOpen={ctrl.leftSidebarOpen}
                     showMarketSidebar={ctrl.dashboardVisibility.marketSidebar}
+                    rightSidebarOpen={ctrl.rightSidebarOpen}
+                    showSignalSidebar={ctrl.dashboardVisibility.signalPanel}
+                    onToggleRightSidebar={() => ctrl.setRightSidebarOpen(!ctrl.rightSidebarOpen)}
+                    autoSignalEnabled={ctrl.autoSignalEnabled}
+                    setAutoSignalEnabled={ctrl.setAutoSignalEnabled}
+                    alertsEnabled={ctrl.alertsEnabled}
+                    setAlertsEnabled={ctrl.setAlertsEnabled}
                     onOpenSettings={() => ctrl.setShowSettings(true)}
                     onOpenGuide={() => { ctrl.setGlossaryTerm(''); ctrl.setShowGlossary(true); }} 
                     onOpenStrategyMethods={() => ctrl.setShowStrategyMethods(true)}
@@ -144,23 +162,26 @@ const App: React.FC = () => {
                 </div>
             ) : null}
             toolbar={
-                ctrl.dashboardVisibility.strategyToolbar ? <div className="flex items-center gap-3 overflow-x-auto hide-scrollbar flex-1 justify-start md:justify-center">
-                    <DataSourceSelector config={ctrl.config} setConfig={ctrl.setConfig} />
-                    <div className="h-5 w-px bg-gray-800 shrink-0"></div>
+                ctrl.dashboardVisibility.strategyToolbar ? (
                     <StrategyToolbar 
                         config={ctrl.config} setConfig={ctrl.setConfig} 
                         strategy={ctrl.strategy} setStrategy={handleStrategyChange} 
-                        onOpenAdvanced={() => ctrl.setShowSettings(true)}
-                        autoSignalEnabled={ctrl.autoSignalEnabled} setAutoSignalEnabled={ctrl.setAutoSignalEnabled}
-                        alertsEnabled={ctrl.alertsEnabled} setAlertsEnabled={ctrl.setAlertsEnabled}
                     />
-                </div> : null
+                ) : null
             }
             mainContent={
                 <div id="chart-container-wrapper" className="flex-1 flex flex-col relative min-h-0 w-full overflow-hidden">
                     {ctrl.isOverview ? (
                         ctrl.dashboardVisibility.mainContent
-                            ? <MarketOverview coins={ctrl.marketCoins} onSelectCoin={ctrl.handleSelectCoin} onOpenGuide={(t) => {ctrl.setGlossaryTerm(t); ctrl.setShowGlossary(true);}} />
+                            ? <MarketOverview
+                                coins={ctrl.marketCoins}
+                                activeView={marketOverviewView}
+                                strategy={ctrl.strategy}
+                                config={ctrl.config}
+                                strategyWeights={ctrl.strategyWeights}
+                                onSelectCoin={ctrl.handleSelectCoin}
+                                onOpenGuide={(t) => {ctrl.setGlossaryTerm(t); ctrl.setShowGlossary(true);}}
+                            />
                             : <div className="flex flex-1 items-center justify-center text-xs text-gray-500">محتوای اصلی پنهان است؛ از دکمهٔ View آن را دوباره روشن کنید.</div>
                     ) : ctrl.isDataReady && ctrl.activeCoin ? (
                         <>

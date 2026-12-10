@@ -1,6 +1,5 @@
 
 import React from 'react';
-import { PanelRightOpen, PanelRightClose, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
 
 interface Props {
     isMobile: boolean;
@@ -16,14 +15,13 @@ interface Props {
     sidebarRight: React.ReactNode;
     toolbar: React.ReactNode;
     mainContent: React.ReactNode;
-    isOverview: boolean;
     showSidebarLeft: boolean;
     showSidebarRight: boolean;
 }
 
 const AppLayout: React.FC<Props> = ({ 
     isMobile, leftSidebarOpen, setLeftSidebarOpen, rightSidebarOpen, setRightSidebarOpen,
-    newsTicker, header, sidebarLeft, sidebarRight, toolbar, mainContent, isOverview,
+    newsTicker, header, sidebarLeft, sidebarRight, toolbar, mainContent,
     showSidebarLeft, showSidebarRight
 }) => {
     return (
@@ -57,31 +55,7 @@ const AppLayout: React.FC<Props> = ({
 
                 {/* Center Content */}
                 <div className="flex-1 flex flex-col min-w-0 bg-gray-950 relative overflow-hidden z-0">
-                    {(!isOverview || showSidebarRight) && (
-                        <div className="shrink-0 border-b border-gray-800 bg-gray-900 flex items-center justify-between px-2 py-1 z-20 gap-2">
-                             {!isOverview && showSidebarLeft && (
-                                 <button onClick={() => setLeftSidebarOpen(!leftSidebarOpen)} className="hidden lg:flex p-1.5 hover:bg-gray-800 rounded text-gray-400 shrink-0">
-                                     {leftSidebarOpen ? <PanelLeftClose size={18}/> : <PanelLeftOpen size={18}/>}
-                                 </button>
-                             )}
-                             
-                             {/* Toolbar Slot */}
-                             {isOverview
-                                 ? <span className="flex-1 text-center text-[10px] text-gray-500">پنل تحلیل و پایش بازار</span>
-                                 : toolbar}
-
-                             {showSidebarRight && (
-                                 <button
-                                     onClick={() => setRightSidebarOpen(!rightSidebarOpen)}
-                                     className="hidden lg:flex p-1.5 hover:bg-gray-800 rounded text-gray-400 shrink-0"
-                                     aria-label={rightSidebarOpen ? 'بستن پنل تحلیل' : 'باز کردن پنل تحلیل'}
-                                     title={rightSidebarOpen ? 'بستن پنل تحلیل' : 'باز کردن پنل تحلیل'}
-                                 >
-                                     {rightSidebarOpen ? <PanelRightClose size={18}/> : <PanelRightOpen size={18}/>}
-                                 </button>
-                             )}
-                        </div>
-                    )}
+                    {toolbar}
 
                     {mainContent}
                 </div>
@@ -104,16 +78,6 @@ const AppLayout: React.FC<Props> = ({
                     </div>
                 )}
 
-                {/* Mobile Right Toggle Button */}
-                {isMobile && showSidebarRight && !rightSidebarOpen && (
-                     <button 
-                        onClick={() => setRightSidebarOpen(true)}
-                        className="fixed bottom-20 right-4 z-30 bg-blue-600 text-white p-3 rounded-full shadow-lg lg:hidden"
-                        aria-label="باز کردن پنل تحلیل"
-                     >
-                        <PanelRightOpen size={24} />
-                     </button>
-                )}
             </div>
         </div>
     );

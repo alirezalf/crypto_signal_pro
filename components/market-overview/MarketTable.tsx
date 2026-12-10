@@ -1,18 +1,59 @@
 
-import React, { useState, useMemo, useEffect, useRef } from 'react';
-import { Coin } from '../../types';
+import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react';
+import { Candle, Coin, StrategyConfig, StrategyType, StrategyWeights } from '../../types';
 import { ArrowUp, ArrowDown, Filter, ChevronDown, ChevronUp, Sparkles, HelpCircle, ChevronLeft, ChevronRight } from 'lucide-react';
 import { MARKET_TABLE_COLUMNS } from '../../constants/tableConfig';
 import CoinTrendSparkline from '../ui/CoinTrendSparkline';
+import { calculateMarketOverviewMetrics, MarketOverviewMetrics } from '../../services/marketOverviewMetrics';
 
 interface Props {
     coins: Coin[];
+    strategy: StrategyType;
+    config: StrategyConfig;
+    strategyWeights?: StrategyWeights;
     onSelectCoin: (coin: Coin) => void;
     onOpenGuide?: (term: string) => void;
 }
 
-type SortKey = keyof Coin | 'technicalRating' | 'marketCapValue';
+type SortKey = keyof Coin;
 type SortDirection = 'asc' | 'desc';
+
+interface StoredMetrics {
+    key: string;
+    values: MarketOverviewMetrics;
+}
+
+const CANDLE_METRIC_KEYS: (keyof MarketOverviewMetrics)[] = [
+    'change7d',
+    'trend',
+    'technicalRating',
+    'realizedVolatility30d',
+    'nextSupport',
+    'nextResistance'
+];
+
+const parseCompactNumber = (value: string | undefined): number | undefined => {
+    if (!value) return undefined;
+    const match = value.trim().replace(/[$,]/g, '').match(/^(-?[\d.]+)\s*([KMBT]?)$/i);
+    if (!match) return undefined;
+    const amount = Number(match[1]);
+    if (!Number.isFinite(amount)) return undefined;
+    const multiplier = { K: 1e3, M: 1e6, B: 1e9, T: 1e12 }[match[2].toUpperCase() as 'K' | 'M' | 'B' | 'T'] ?? 1;
+    return amount * multiplier;
+};
+
+const getSortValue = (coin: Coin, key: SortKey, metrics?: MarketOverviewMetrics): number | string | undefined => {
+    const value = CANDLE_METRIC_KEYS.includes(key as keyof MarketOverviewMetrics)
+        ? metrics?.[key as keyof MarketOverviewMetrics]
+        : coin[key];
+    if (value === undefined || value === null || value === 'N/A') return undefined;
+    if (key === 'marketCap' || key === 'vol24h') {
+        return parseCompactNumber(typeof value === 'string' ? value : undefined);
+    }
+    if (typeof value === 'number') return Number.isFinite(value) ? value : undefined;
+    if (typeof value === 'string') return value.toLocaleLowerCase();
+    return undefined;
+};
 
 // --- SUB-COMPONENTS ---
 
@@ -43,14 +84,26 @@ const CoinIcon = ({ src, alt, symbol }: { src: string, alt: string, symbol: stri
 
 // --- MAIN COMPONENT ---
 
-const MarketTable: React.FC<Props> = ({ coins, onSelectCoin, onOpenGuide }) => {
+const MarketTable: React.FC<Props> = ({
+    coins,
+    strategy,
+    config,
+    strategyWeights,
+    onSelectCoin,
+    onOpenGuide
+}) => {
     const [sortConfig, setSortConfig] = useState<{ key: SortKey; direction: SortDirection }>({ key: 'marketCap', direction: 'desc' });
+    const [metricsByCoin, setMetricsByCoin] = useState<Map<string, StoredMetrics>>(() => new Map());
     const [filterCategory, setFilterCategory] = useState<string>('All');
     const [rowsPerPage, setRowsPerPage] = useState<number>(10);
     const [currentPage, setCurrentPage] = useState<number>(1);
     
-    const [isRecommendedExpanded, setIsRecommendedExpanded] = useState(window.innerWidth > 768);
-    const [isMobile, setIsMobile] = useState(window.innerWidth < 768);
+    const [isRecommendedExpanded, setIsRecommendedExpanded] = useState(
+        () => typeof window === 'undefined' || window.innerWidth > 768
+    );
+    const [isMobile, setIsMobile] = useState(
+        () => typeof window !== 'undefined' && window.innerWidth < 768
+    );
 
     const tableContainerRef = useRef<HTMLDivElement>(null);
 
@@ -66,32 +119,78 @@ const MarketTable: React.FC<Props> = ({ coins, onSelectCoin, onOpenGuide }) => {
 
     const categories = ['All', 'Major', 'Layer1', 'DeFi', 'AI', 'Meme', 'Metaverse'];
 
+    const liveCoins = useMemo(() => coins.filter(coin =>
+        coin.priceSource === 'live'
+        && Number.isFinite(coin.currentPrice)
+        && coin.currentPrice > 0
+        && Number.isFinite(coin.change24h)
+    ), [coins]);
+
+    const metricKey = useMemo(
+        () => JSON.stringify([strategy, config, strategyWeights ?? null]),
+        [strategy, config, strategyWeights]
+    );
+    const coinById = useMemo(() => new Map(coins.map(coin => [coin.id, coin])), [coins]);
+    const handleCandlesLoaded = useCallback((coinId: string, candles: Candle[]) => {
+        const coin = coinById.get(coinId);
+        if (!coin) return;
+        const values = calculateMarketOverviewMetrics(
+            candles,
+            coin.currentPrice,
+            coin.id,
+            coin.symbol,
+            strategy,
+            config,
+            strategyWeights
+        );
+        setMetricsByCoin(previous => {
+            const existing = previous.get(coinId);
+            if (
+                existing?.key === metricKey &&
+                Object.keys(values).every(key =>
+                    existing.values[key as keyof MarketOverviewMetrics] ===
+                    values[key as keyof MarketOverviewMetrics]
+                ) &&
+                Object.keys(existing.values).every(key =>
+                    values[key as keyof MarketOverviewMetrics] ===
+                    existing.values[key as keyof MarketOverviewMetrics]
+                )
+            ) return previous;
+            const updated = new Map(previous);
+            updated.set(coinId, { key: metricKey, values });
+            return updated;
+        });
+    }, [coinById, strategy, config, strategyWeights, metricKey]);
+
     const processedCoins = useMemo(() => {
-        let data = [...coins];
+        let data = [...liveCoins];
         if (filterCategory !== 'All') data = data.filter(c => c.category === filterCategory);
-        data.sort((a: any, b: any) => {
-            let aValue = a[sortConfig.key];
-            let bValue = b[sortConfig.key];
-            if (sortConfig.key === 'marketCap' || sortConfig.key === 'vol24h') {
-                aValue = parseFloat(aValue.toString().replace(/[BMK]/g, ''));
-                bValue = parseFloat(bValue.toString().replace(/[BMK]/g, ''));
-            }
+        data.sort((a, b) => {
+            const aMetrics = metricsByCoin.get(a.id);
+            const bMetrics = metricsByCoin.get(b.id);
+            const aValue = getSortValue(a, sortConfig.key, aMetrics?.key === metricKey ? aMetrics.values : undefined);
+            const bValue = getSortValue(b, sortConfig.key, bMetrics?.key === metricKey ? bMetrics.values : undefined);
+            if (aValue === undefined) return bValue === undefined ? 0 : 1;
+            if (bValue === undefined) return -1;
             if (aValue < bValue) return sortConfig.direction === 'asc' ? -1 : 1;
             if (aValue > bValue) return sortConfig.direction === 'asc' ? 1 : -1;
             return 0;
         });
         return data;
-    }, [coins, filterCategory, sortConfig]);
+    }, [liveCoins, filterCategory, sortConfig, metricsByCoin, metricKey]);
 
     const recommendedCoins = useMemo(() => {
-        return coins
-            .filter(c => (c.technicalRating && c.technicalRating.includes('Strong Buy')) || (c.change24h > 0 && c.fundamentalScore > 75))
-            .sort((a,b) => (b.fundamentalScore || 0) - (a.fundamentalScore || 0))
+        return [...liveCoins]
+            .sort((a, b) => Math.abs(b.change24h) - Math.abs(a.change24h))
             .slice(0, 3);
-    }, [coins]);
+    }, [liveCoins]);
 
-    const totalPages = Math.ceil(processedCoins.length / rowsPerPage);
+    const totalPages = Math.max(1, Math.ceil(processedCoins.length / rowsPerPage));
     const paginatedCoins = processedCoins.slice((currentPage - 1) * rowsPerPage, currentPage * rowsPerPage);
+
+    useEffect(() => {
+        setCurrentPage(page => Math.min(page, totalPages));
+    }, [totalPages]);
 
     const handleSort = (key: string) => {
         let direction: SortDirection = 'desc';
@@ -99,8 +198,9 @@ const MarketTable: React.FC<Props> = ({ coins, onSelectCoin, onOpenGuide }) => {
         setSortConfig({ key: key as SortKey, direction });
     };
 
-    const formatPrice = (val: number) => {
-        if (!val) return '0.00';
+    const formatPrice = (val?: number) => {
+        if (val === undefined || !Number.isFinite(val)) return '—';
+        if (val === 0) return '0.00';
         if (val < 0.0001) return val.toFixed(8);
         if (val < 1) return val.toFixed(5);
         return val.toLocaleString();
@@ -123,7 +223,7 @@ const MarketTable: React.FC<Props> = ({ coins, onSelectCoin, onOpenGuide }) => {
                 >
                     <div className="flex items-center gap-2 text-sm font-bold text-white">
                         <Sparkles size={16} className="text-yellow-400" />
-                        <span>Recommended Opportunities (Fundamental & AI Picks)</span>
+                        <span>Top 24h Movers (market data, not recommendations)</span>
                     </div>
                     {isMobile && (
                         <div className="text-gray-400">
@@ -149,13 +249,18 @@ const MarketTable: React.FC<Props> = ({ coins, onSelectCoin, onOpenGuide }) => {
                                     </div>
                                 </div>
                                 <div className="flex justify-between items-end">
-                                    <div className="text-xs text-gray-400" title="Fundamental Score">
-                                        Fund. Score: <span className="text-white font-bold">{coin.fundamentalScore.toFixed(0)}</span>
+                                    <div className="text-xs text-gray-400" title="Provider-reported 24-hour quote volume">
+                                        Vol 24h: <span className="text-white font-bold">{coin.vol24h ?? '—'}</span>
                                     </div>
                                     <CoinTrendSparkline coin={coin} width={80} height={24} />
                                 </div>
                             </div>
                         ))}
+                        {recommendedCoins.length === 0 && (
+                            <div className="md:col-span-3 py-3 text-center text-xs text-gray-500" role="status">
+                                Live market data is unavailable; sample values are hidden.
+                            </div>
+                        )}
                     </div>
                 )}
             </div>
@@ -227,10 +332,33 @@ const MarketTable: React.FC<Props> = ({ coins, onSelectCoin, onOpenGuide }) => {
                         </tr>
                     </thead>
                     <tbody className="divide-y divide-gray-800/50">
+                        {paginatedCoins.length === 0 && (
+                            <tr>
+                                <td colSpan={MARKET_TABLE_COLUMNS.length} className="p-8 text-center text-sm text-gray-500" role="status">
+                                    Live market data is unavailable; sample values are hidden.
+                                </td>
+                            </tr>
+                        )}
                         {paginatedCoins.map((coin, index) => {
+                            const storedMetrics = metricsByCoin.get(coin.id);
+                            const metrics = storedMetrics?.key === metricKey ? storedMetrics.values : undefined;
                             const isUp = coin.change24h >= 0;
-                            const p1dColor = coin.prediction1d > coin.currentPrice ? 'text-green-400' : 'text-red-400';
-                            const p1wColor = coin.prediction1w > coin.currentPrice ? 'text-green-400' : 'text-red-400';
+                            const prediction1d = metrics?.prediction1d;
+                            const prediction1w = metrics?.prediction1w;
+                            const p1dColor = prediction1d === undefined
+                                ? 'text-gray-500'
+                                : prediction1d > coin.currentPrice ? 'text-green-400' : 'text-red-400';
+                            const p1wColor = prediction1w === undefined
+                                ? 'text-gray-500'
+                                : prediction1w > coin.currentPrice ? 'text-green-400' : 'text-red-400';
+                            const athDistance = coin.athDistance;
+                            const hasAthDistance = typeof athDistance === 'number' && Number.isFinite(athDistance);
+                            const unknownTitle = 'Unavailable until validated, completed daily candles are loaded.';
+                            const forecastTitle = prediction1d === undefined
+                                ? unknownTitle
+                                : 'Local model estimate from the latest completed daily close; not a guaranteed price.';
+                            const marketCapToFdv = coin.marketCapToFdv;
+                            const tradeCount = coin.tradeCount24h;
                             return (
                                 <tr key={coin.id} onClick={() => onSelectCoin(coin)} className="hover:bg-gray-800 cursor-pointer transition-colors group animate-fade-in" style={{ animationDelay: `${index * 20}ms` }}>
                                     {/* Sticky First Column - Solid Background to prevent overlap */}
@@ -247,22 +375,26 @@ const MarketTable: React.FC<Props> = ({ coins, onSelectCoin, onOpenGuide }) => {
                                     </td>
                                     <td className="p-3 font-mono text-sm text-gray-200">${formatPrice(coin.currentPrice)}</td>
                                     {/* Predictions Columns */}
-                                    <td className={`p-3 font-mono text-xs ${p1dColor}`}>${formatPrice(coin.prediction1d)}</td>
-                                    <td className={`p-3 font-mono text-xs ${p1wColor}`}>${formatPrice(coin.prediction1w)}</td>
+                                    <td className={`p-3 font-mono text-xs ${p1dColor}`} title={forecastTitle}>{prediction1d === undefined ? '—' : `$${formatPrice(prediction1d)}`}</td>
+                                    <td className={`p-3 font-mono text-xs ${p1wColor}`} title={prediction1w === undefined
+                                        ? unknownTitle
+                                        : 'Local model estimate for seven days after the latest completed daily close; not a guaranteed price.'}>
+                                        {prediction1w === undefined ? '—' : `$${formatPrice(prediction1w)}`}
+                                    </td>
                                     
                                     <td className="p-3"><div className={`flex items-center gap-1 font-bold text-xs ${isUp ? 'text-green-400' : 'text-red-400'}`}>{isUp ? <ArrowUp size={12}/> : <ArrowDown size={12}/>}{Math.abs(coin.change24h).toFixed(2)}%</div></td>
-                                    <td className="p-3"><CoinTrendSparkline coin={coin} width={100} height={30} /></td>
-                                    <td className="p-3"><span className={`px-2 py-1 rounded text-[10px] font-bold border ${coin.technicalRating && coin.technicalRating.includes('Buy') ? 'bg-green-500/10 text-green-400 border-green-500/20' : coin.technicalRating && coin.technicalRating.includes('Sell') ? 'bg-red-500/10 text-red-400 border-red-500/20' : 'bg-gray-700/20 text-gray-400 border-gray-600'}`}>{coin.technicalRating || 'N/A'}</span></td>
-                                    <td className="p-3"><div className="flex items-center gap-1 text-xs"><span className={coin.sentiment === 'Bullish' ? 'text-green-400' : coin.sentiment === 'Bearish' ? 'text-red-400' : 'text-gray-400'}>{coin.sentiment}</span></div></td>
-                                    <td className="p-3 text-xs text-gray-300">{coin.trend}</td>
-                                    <td className="p-3 text-xs text-blue-400">{coin.whaleActivity}</td>
-                                    <td className="p-3 text-xs font-mono text-gray-300">{coin.vol24h}</td>
-                                    <td className="p-3 text-xs font-mono text-gray-300">{coin.marketCap}</td>
-                                    <td className="p-3"><div className="flex items-center gap-2" title="Fund. Score: Project Quality"><div className="w-8 h-1 bg-gray-700 rounded-full overflow-hidden"><div className={`h-full ${coin.fundamentalScore > 80 ? 'bg-green-500' : coin.fundamentalScore > 50 ? 'bg-yellow-500' : 'bg-red-500'}`} style={{width: `${coin.fundamentalScore || 0}%`}}></div></div><span className="text-xs font-mono">{(coin.fundamentalScore || 0).toFixed(0)}</span></div></td>
-                                    <td className="p-3"><span className="text-[10px] uppercase font-bold tracking-wider text-purple-400 bg-purple-500/10 px-1 rounded">{coin.suitability}</span></td>
-                                    <td className="p-3 text-[10px] font-mono text-green-500">{formatPrice(coin.nextSupport)}</td>
-                                    <td className="p-3 text-[10px] font-mono text-red-500">{formatPrice(coin.nextResistance)}</td>
-                                    <td className="p-3 text-xs font-mono text-red-400">{(coin.athDistance || 0).toFixed(1)}%</td>
+                                    <td className="p-3"><CoinTrendSparkline coin={coin} width={100} height={30} candleLimit={220} onCandlesLoaded={handleCandlesLoaded} /></td>
+                                    <td className="p-3" title={unknownTitle}><span className="px-2 py-1 rounded text-[10px] font-bold border bg-gray-700/20 text-gray-400 border-gray-600">{metrics?.technicalRating ?? '—'}</span></td>
+                                    <td className="p-3 text-xs text-gray-400" title="Close-to-close change over seven completed daily intervals">{metrics?.change7d === undefined ? '—' : `${metrics.change7d.toFixed(2)}%`}</td>
+                                    <td className="p-3 text-xs text-gray-400" title={unknownTitle}>{metrics?.trend ?? '—'}</td>
+                                    <td className="p-3 text-xs text-gray-400" title={`Exchange-reported 24-hour trade count${coin.marketDataProvider ? ` from ${coin.marketDataProvider}` : ''}; unavailable from providers that do not report it`}>{tradeCount === undefined ? '—' : Math.floor(tradeCount).toLocaleString()}</td>
+                                    <td className="p-3 text-xs font-mono text-gray-300" title={coin.marketDataProvider ? `24-hour quote volume from ${coin.marketDataProvider}` : '24-hour quote volume from the configured market data provider'}>{coin.vol24h ?? '—'}</td>
+                                    <td className="p-3 text-xs font-mono text-gray-300" title={coin.marketCapProvider ? `Market capitalization from ${coin.marketCapProvider}` : 'Market capitalization unavailable from the configured provider'}>{coin.marketCap ?? '—'}</td>
+                                    <td className="p-3 text-xs font-mono text-gray-400" title={`Market capitalization divided by fully diluted valuation${coin.marketCapProvider ? `; source: ${coin.marketCapProvider}` : ''}`}>{marketCapToFdv === undefined ? '—' : `${marketCapToFdv.toFixed(1)}%`}</td>
+                                    <td className="p-3 text-xs text-gray-400" title="Annualized sample standard deviation of the last 30 daily log returns">{metrics?.realizedVolatility30d === undefined ? '—' : `${metrics.realizedVolatility30d.toFixed(1)}%`}</td>
+                                    <td className="p-3 text-[10px] font-mono text-gray-400" title="Nearest classic daily pivot below current price, calculated from the previous completed candle">{formatPrice(metrics?.nextSupport)}</td>
+                                    <td className="p-3 text-[10px] font-mono text-gray-400" title="Nearest classic daily pivot above current price, calculated from the previous completed candle">{formatPrice(metrics?.nextResistance)}</td>
+                                    <td className="p-3 text-xs font-mono text-gray-400" title={coin.athProvider ? `All-time high source: ${coin.athProvider}` : 'All-time high unavailable from the data source'}>{hasAthDistance ? `${athDistance.toFixed(1)}%` : '—'}</td>
                                 </tr>
                             );
                         })}
@@ -271,7 +403,7 @@ const MarketTable: React.FC<Props> = ({ coins, onSelectCoin, onOpenGuide }) => {
             </div>
 
             <div className="bg-gray-900 border-t border-gray-800 p-2 flex justify-between items-center text-xs text-gray-400">
-                 <div>Showing {((currentPage-1)*rowsPerPage)+1} to {Math.min(currentPage*rowsPerPage, processedCoins.length)} of {processedCoins.length} assets</div>
+                 <div>Showing {processedCoins.length === 0 ? 0 : ((currentPage-1)*rowsPerPage)+1} to {Math.min(currentPage*rowsPerPage, processedCoins.length)} of {processedCoins.length} assets</div>
                  <div className="flex gap-1">
                      <button onClick={() => setCurrentPage(p => Math.max(1, p-1))} disabled={currentPage === 1} className="px-3 py-1 bg-gray-800 rounded hover:bg-gray-700 disabled:opacity-50">Previous</button>
                      <span className="px-3 py-1">{currentPage} / {totalPages}</span>

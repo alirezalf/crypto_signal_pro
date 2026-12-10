@@ -11,27 +11,34 @@ export interface Coin {
   priceUpdatedAt?: number;
   marketDataProvider?: string;
   change24h: number;
-  spread: number;
+  spread?: number;
   history: number[]; 
   
-  marketCap: string;
-  vol24h: string;
-  dominance: number;
-  sentiment: 'Bullish' | 'Bearish' | 'Neutral';
-  trend: 'Uptrend' | 'Downtrend' | 'Ranging';
-  whaleActivity: 'High' | 'Normal' | 'Low';
-  technicalRating: 'Strong Buy' | 'Buy' | 'Neutral' | 'Sell' | 'Strong Sell';
-  fundamentalScore: number; // 0-100
-  volatility: 'High' | 'Medium' | 'Low';
-  suitability: 'Scalp' | 'DayTrade' | 'Swing' | 'HODL';
-  rsi14: number;
-  nextSupport: number;
-  nextResistance: number;
-  athDistance: number; 
-  holdersChange: number; 
+  marketCap?: string;
+  marketCapProvider?: string;
+  vol24h?: string;
+  marketCapToFdv?: number;
+  tradeCount24h?: number;
+  athPrice?: number;
+  athProvider?: string;
+  change7d?: number;
+  realizedVolatility30d?: number;
+  dominance?: number;
+  sentiment?: 'Bullish' | 'Bearish' | 'Neutral';
+  trend?: 'Uptrend' | 'Downtrend' | 'Ranging';
+  whaleActivity?: 'High' | 'Normal' | 'Low';
+  technicalRating?: 'Strong Buy' | 'Buy' | 'Neutral' | 'Sell' | 'Strong Sell';
+  fundamentalScore?: number;
+  volatility?: 'High' | 'Medium' | 'Low';
+  suitability?: 'Scalp' | 'DayTrade' | 'Swing' | 'HODL';
+  rsi14?: number;
+  nextSupport?: number;
+  nextResistance?: number;
+  athDistance?: number;
+  holdersChange?: number;
 
-  prediction1d: number; 
-  prediction1w: number; 
+  prediction1d?: number;
+  prediction1w?: number;
 }
 
 export interface Candle {
@@ -136,6 +143,13 @@ export interface EconomicEvent {
   currency: string;
   event: string;
   impact: 'High' | 'Medium' | 'Low';
+}
+
+export interface CryptoNewsItem {
+  id: string;
+  title: string;
+  source: string;
+  url?: string;
 }
 
 export interface Drawing {

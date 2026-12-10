@@ -56,6 +56,8 @@ export interface SentSignal {
     status: 'ACTIVE' | 'TP1_HIT' | 'TP2_HIT' | 'TP3_HIT' | 'SL_HIT' | 'CLOSED';
     maxPriceReached: number; 
     minPriceReached: number;
+    exitPrice?: number;
+    closedAt?: number;
     strategy: string; 
     timeFrame?: TimeFrame;
 }

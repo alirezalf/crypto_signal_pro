@@ -91,6 +91,23 @@ test('reports economic calendar upstream HTTP failures without returning substit
     assert.equal(body.error, 'Economic calendar provider returned HTTP 503');
 });
 
+test('serves RSS news only through fixed provider IDs', async () => {
+    const xml = '<rss><channel><item><title>Bitcoin update</title></item></channel></rss>';
+    upstreamFetch = async (url, options) => {
+        assert.equal(url, 'https://www.coindesk.com/arc/outboundfeeds/rss/');
+        assert.match(options.headers.Accept, /application\/rss\+xml/);
+        return new Response(xml, { headers: { 'Content-Type': 'application/rss+xml' } });
+    };
+
+    const result = await request('/api/market/news?provider=coindesk');
+    assert.equal(result.response.status, 200);
+    assert.deepEqual(result.body.data, { provider: 'coindesk', xml });
+
+    const invalidProvider = await request('/api/market/news?provider=http://127.0.0.1');
+    assert.equal(invalidProvider.response.status, 400);
+    assert.equal(invalidProvider.body.error, 'Unsupported news provider');
+});
+
 test('proxies only the supported KuCoin public market resources with validated symbols', async () => {
     upstreamFetch = async url => {
         assert.equal(

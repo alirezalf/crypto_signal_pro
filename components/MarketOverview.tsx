@@ -1,40 +1,41 @@
 
-import React, { useState } from 'react';
-import { Coin } from '../types';
-import { Activity, Wallet } from 'lucide-react';
+import React from 'react';
+import { Coin, StrategyConfig, StrategyType, StrategyWeights } from '../types';
 import MarketTable from './market-overview/MarketTable';
 import PortfolioView from './market-overview/PortfolioView';
 
 interface Props {
     coins: Coin[];
+    activeView: 'MARKET' | 'PORTFOLIO';
+    strategy: StrategyType;
+    config: StrategyConfig;
+    strategyWeights?: StrategyWeights;
     onSelectCoin: (coin: Coin) => void;
     onOpenGuide?: (term: string) => void;
 }
 
-const MarketOverview: React.FC<Props> = ({ coins, onSelectCoin, onOpenGuide }) => {
-    const [activeView, setActiveView] = useState<'MARKET' | 'PORTFOLIO'>('MARKET');
-
+const MarketOverview: React.FC<Props> = ({
+    coins,
+    activeView,
+    strategy,
+    config,
+    strategyWeights,
+    onSelectCoin,
+    onOpenGuide
+}) => {
     return (
         <div className="flex flex-col h-full bg-gray-950 overflow-hidden">
-            
-            {/* View Switcher */}
-            <div className="bg-gray-900 border-b border-gray-800 px-4 py-2 flex items-center gap-4 shrink-0">
-                <button 
-                    onClick={() => setActiveView('MARKET')} 
-                    className={`flex items-center gap-2 px-4 py-2 rounded-lg font-bold text-sm transition-all ${activeView === 'MARKET' ? 'bg-blue-600 text-white' : 'text-gray-400 hover:bg-gray-800'}`}
-                >
-                    <Activity size={16}/> Market Overview
-                </button>
-                <button 
-                    onClick={() => setActiveView('PORTFOLIO')} 
-                    className={`flex items-center gap-2 px-4 py-2 rounded-lg font-bold text-sm transition-all ${activeView === 'PORTFOLIO' ? 'bg-purple-600 text-white' : 'text-gray-400 hover:bg-gray-800'}`}
-                >
-                    <Wallet size={16}/> My Assets (Portfolio)
-                </button>
-            </div>
-
             {/* --- MARKET VIEW --- */}
-            {activeView === 'MARKET' && <MarketTable coins={coins} onSelectCoin={onSelectCoin} onOpenGuide={onOpenGuide} />}
+            {activeView === 'MARKET' && (
+                <MarketTable
+                    coins={coins}
+                    strategy={strategy}
+                    config={config}
+                    strategyWeights={strategyWeights}
+                    onSelectCoin={onSelectCoin}
+                    onOpenGuide={onOpenGuide}
+                />
+            )}
 
             {/* --- PORTFOLIO VIEW --- */}
             {activeView === 'PORTFOLIO' && <PortfolioView coins={coins} />}

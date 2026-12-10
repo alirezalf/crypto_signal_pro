@@ -7,6 +7,8 @@ import { STRATEGY_MODULES } from './strategies';
 
 export interface MarketAnalysisOptions {
   includeBacktest?: boolean;
+  confidenceAdjustment?: number;
+  learningSampleCount?: number;
 }
 
 export const getSignalTypeFromScore = (score: number): SignalType => {
@@ -55,8 +57,18 @@ export const analyzeMarket = (
   const ema50 = last.ema50;
   const ema200 = last.ema200;
   const analysis = evaluateStrategy(candles, config, strategyType, weights);
-  const score = analysis.score;
-  const reasons = analysis.reasons;
+  const sampleCount = Math.max(0, Math.floor(options.learningSampleCount ?? 0));
+  const requestedAdjustment = options.confidenceAdjustment ?? 1;
+  const confidenceAdjustment = sampleCount >= 5 && Number.isFinite(requestedAdjustment)
+      ? Math.max(0.85, Math.min(1.15, requestedAdjustment))
+      : 1;
+  const score = analysis.score * confidenceAdjustment;
+  const reasons = [...analysis.reasons];
+  if (confidenceAdjustment !== 1) {
+      reasons.push(
+          `Local outcome calibration ${confidenceAdjustment.toFixed(2)}x from ${sampleCount} closed signals.`
+      );
+  }
   const backtest = options.includeBacktest === false
       ? { totalTrades: 0, winRate: 0, profitFactor: 0, maxDrawdown: 0, netProfit: 0, trades: [] }
       : runBacktest(candles, strategyType, config, weights);

@@ -3,6 +3,11 @@ import { DatabaseSync } from 'node:sqlite';
 
 const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const MAX_BODY_BYTES = 5 * 1024 * 1024;
+const NEWS_FEEDS = Object.freeze({
+    coindesk: 'https://www.coindesk.com/arc/outboundfeeds/rss/',
+    cointelegraph: 'https://cointelegraph.com/rss',
+    cryptoslate: 'https://cryptoslate.com/feed/'
+});
 const STORAGE_KEYS = new Set(['app_config', 'app_ui', 'signals', 'weights', 'forecasts', 'learning']);
 const UI_FIELDS = new Set(['activeTabs', 'chartSettings', 'autoSignalEnabled', 'alertsEnabled', 'dashboardVisibility']);
 
@@ -135,6 +140,35 @@ const fetchEconomicCalendar = async (fetchImpl) => {
         throw new ApiError(502, 'Economic calendar provider returned invalid data');
     }
     return payload;
+};
+
+const fetchNewsFeed = async (fetchImpl, provider) => {
+    const feedUrl = NEWS_FEEDS[provider];
+    if (!feedUrl) throw new ApiError(400, 'Unsupported news provider');
+
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 8000);
+    try {
+        const response = await fetchImpl(feedUrl, {
+            signal: controller.signal,
+            redirect: 'error',
+            headers: {
+                Accept: 'application/rss+xml, application/atom+xml, application/xml, text/xml',
+                'User-Agent': 'CryptoSignalPro/1.0'
+            }
+        });
+        if (!response.ok) throw new ApiError(502, `News provider ${provider} returned HTTP ${response.status}`);
+        const xml = await response.text();
+        if (xml.length > 2_000_000 || !/<(?:rss|feed)\b/i.test(xml)) {
+            throw new ApiError(502, `News provider ${provider} returned invalid feed data`);
+        }
+        return { provider, xml };
+    } catch (error) {
+        if (error instanceof ApiError) throw error;
+        throw new ApiError(502, `News provider ${provider} is unreachable`);
+    } finally {
+        clearTimeout(timeout);
+    }
 };
 
 const fetchKucoinMarketResource = async (fetchImpl, resource, symbol) => {
@@ -286,6 +320,13 @@ export const createLocalApi = (database, fetchImpl = fetch) => {
 
             if (path === '/api/market/economic-calendar' && method === 'GET') {
                 const data = await fetchEconomicCalendar(fetchImpl);
+                sendJson(response, 200, { success: true, data });
+                return;
+            }
+
+            if (path === '/api/market/news' && method === 'GET') {
+                const provider = url.searchParams.get('provider') ?? '';
+                const data = await fetchNewsFeed(fetchImpl, provider);
                 sendJson(response, 200, { success: true, data });
                 return;
             }

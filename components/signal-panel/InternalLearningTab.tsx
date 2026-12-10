@@ -17,7 +17,7 @@ const InternalLearningTab: React.FC<Props> = ({ state, onSetEnabled }) => (
                         یادگیری و مقایسهٔ داخلی
                     </div>
                     <p className="mt-1 text-[10px] leading-5 text-gray-400">
-                        سوابق سیگنال و نتیجهٔ نهایی در SQLite محلی ذخیره می‌شود. یادگیری فقط سناریوهای آزمایشی جداگانه را به‌روز می‌کند؛ پایان نمودار پیش‌بینی، نتیجهٔ معامله را نهایی نمی‌کند.
+                        نتیجهٔ نهایی سیگنال‌های تب Active در SQLite محلی ذخیره می‌شود و برای تعدیل محافظه‌کارانهٔ امتیاز سیگنال‌های بعدی همان استراتژی و تایم‌فریم به‌کار می‌رود. نتیجه فقط با برخورد واقعی به هدف سوم یا حد ضرر ثبت می‌شود.
                     </p>
                 </div>
                 <button
@@ -37,11 +37,11 @@ const InternalLearningTab: React.FC<Props> = ({ state, onSetEnabled }) => (
             </div>
             <div className="mt-2 flex items-center gap-1 border-t border-gray-700 pt-2 text-[9px] text-gray-500">
                 <LockKeyhole size={10} />
-                بدون سرویس هوش خارجی؛ سناریوهای اصلی و وزن‌های فعال خودکار تغییر نمی‌کنند.
+                کاملاً محلی و بدون سرویس هوش خارجی؛ حداقل ۵ نتیجه لازم است و ضریب امتیاز بین ۰٫۸۵ تا ۱٫۱۵ محدود می‌ماند.
             </div>
             {!state.enabled && (
                 <p className="mt-2 text-[9px] text-amber-300/80">
-                    با خاموش‌بودن، تاریخچه همچنان ثبت می‌شود اما سناریوهای آزمایشی محاسبه و به‌روز نمی‌شوند.
+                    با خاموش‌بودن، تاریخچه همچنان ثبت می‌شود اما تعدیل یادگیری روی امتیاز سیگنال‌ها اعمال نمی‌شود.
                 </p>
             )}
         </section>
@@ -66,10 +66,10 @@ const InternalLearningTab: React.FC<Props> = ({ state, onSetEnabled }) => (
                             <div className="mt-1 grid grid-cols-3 gap-1 text-[9px] text-gray-500">
                                 <span>نمونه: {scenario.sampleCount} ({scenario.wins} برد / {scenario.losses} باخت)</span>
                                 <span>میانگین نتیجه: {scenario.averageR.toFixed(2)}R</span>
-                                <span>ضریب پیشنهادی: {scenario.confidenceAdjustment.toFixed(2)}x</span>
+                                <span>ضریب آزمایشی: {scenario.confidenceAdjustment.toFixed(2)}x</span>
                             </div>
                             <div className="mt-1 text-[8px] text-amber-300/70">
-                                آزمایشی است و در سیگنال/سناریوی فعال اعمال نشده.
+                                مقایسهٔ این ارز؛ تعدیل فعال فقط از نتایج بسته‌شدهٔ تب Active و در سطح استراتژی/تایم‌فریم محاسبه می‌شود.
                             </div>
                         </div>
                     ))}

@@ -110,7 +110,10 @@ const scanMarket = async (request: MarketScanRequest): Promise<void> => {
                     request.strategy,
                     request.timeFrame,
                     request.strategyWeights,
-                    request.autoTrackingEnabled
+                    request.autoTrackingEnabled,
+                    Date.now(),
+                    request.learningAdjustment,
+                    request.learningSampleCount
                 );
                 if (evaluation.hasReliableData) reliableCount++;
                 else unavailableCount++;

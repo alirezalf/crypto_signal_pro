@@ -1,10 +1,85 @@
 import {
     ExperimentalScenario,
+    EMPTY_LEARNING_STATE,
     InternalLearningState,
     LearningOutcomeRecord,
     ReviewedSignalRecord
 } from '../types/predictions';
 import { Candle } from '../types';
+import { TimeFrame } from '../types/enums';
+
+const MIN_CALIBRATION_SAMPLES = 5;
+const MAX_CALIBRATION_SAMPLES = 50;
+const PRIOR_WIN_RATE = 0.5;
+const PRIOR_SAMPLE_COUNT = 10;
+
+export interface StrategyConfidenceAdjustment {
+    adjustment: number;
+    sampleCount: number;
+    wins: number;
+    losses: number;
+}
+
+const getConfidenceAdjustment = (wins: number, sampleCount: number): number => {
+    if (sampleCount < MIN_CALIBRATION_SAMPLES) return 1;
+    const smoothedWinRate = (
+        wins + PRIOR_WIN_RATE * PRIOR_SAMPLE_COUNT
+    ) / (sampleCount + PRIOR_SAMPLE_COUNT);
+    return Math.max(0.85, Math.min(1.15, 1 + (smoothedWinRate - PRIOR_WIN_RATE) * 0.6));
+};
+
+export const getStrategyConfidenceAdjustment = (
+    history: LearningOutcomeRecord[],
+    strategy: string,
+    timeFrame: TimeFrame,
+    enabled: boolean
+): StrategyConfidenceAdjustment => {
+    const records = enabled
+        ? history
+            .filter(record =>
+                record.strategy === strategy &&
+                record.timeFrame === timeFrame &&
+                (record.result === 'TP3_HIT' || record.result === 'SL_HIT')
+            )
+            .sort((left, right) => left.closedAt - right.closedAt)
+            .slice(-MAX_CALIBRATION_SAMPLES)
+        : [];
+    const wins = records.filter(record => record.outcome === 'WIN').length;
+    return {
+        adjustment: getConfidenceAdjustment(wins, records.length),
+        sampleCount: records.length,
+        wins,
+        losses: records.length - wins
+    };
+};
+
+export const migrateLearningState = (
+    state: InternalLearningState | null
+): InternalLearningState => {
+    if (!state) return EMPTY_LEARNING_STATE;
+    const migrated: InternalLearningState = {
+        ...EMPTY_LEARNING_STATE,
+        ...state,
+        enabled: state.calibrationVersion === 1 && typeof state.enabled === 'boolean'
+            ? state.enabled
+            : true,
+        calibrationVersion: 1,
+        history: Array.isArray(state.history) ? state.history : [],
+        reviewedSignals: Array.isArray(state.reviewedSignals) ? state.reviewedSignals : [],
+        experimentalScenarios: Array.isArray(state.experimentalScenarios)
+            ? state.experimentalScenarios
+            : []
+    };
+    return migrated.enabled
+        ? {
+            ...migrated,
+            experimentalScenarios: buildExperimentalScenarios(
+                migrated.history,
+                migrated.reviewedSignals
+            )
+        }
+        : migrated;
+};
 
 export const buildExperimentalScenarios = (
     history: LearningOutcomeRecord[],
@@ -49,7 +124,7 @@ export const buildExperimentalScenarios = (
             losses,
             winRate,
             averageR,
-            confidenceAdjustment: Math.max(0.5, Math.min(1.5, 0.5 + winRate / 100)),
+            confidenceAdjustment: getConfidenceAdjustment(wins, records.length),
             updatedAt: Math.max(...records.map(record => record.closedAt))
         };
     }).sort((left, right) => right.updatedAt - left.updatedAt);

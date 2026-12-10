@@ -19,6 +19,9 @@ export interface StrategyConfig {
   activeApiId?: string; 
   customApiUrl?: string;
   calendarApiUrl?: string; // New: Economic Calendar API
+  calendarApiUrls?: string[];
+  newsPrimaryProvider?: string;
+  newsFallbackProviders?: string[];
   backtestCandles: number; 
 }
 

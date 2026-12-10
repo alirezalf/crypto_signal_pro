@@ -10,6 +10,17 @@ export const APP_INFO = {
 
 export const DEFAULT_ECONOMIC_CALENDAR_URL = 'https://nfs.faireconomy.media/ff_calendar_thisweek.json';
 
+export const NEWS_FEED_PROVIDERS = [
+    { id: 'coindesk', name: 'CoinDesk', url: 'https://www.coindesk.com/arc/outboundfeeds/rss/' },
+    { id: 'cointelegraph', name: 'Cointelegraph', url: 'https://cointelegraph.com/rss' },
+    { id: 'cryptoslate', name: 'CryptoSlate', url: 'https://cryptoslate.com/feed/' }
+] as const;
+
+export const DEFAULT_NEWS_PROVIDER_ID = NEWS_FEED_PROVIDERS[0].id;
+export const DEFAULT_NEWS_FALLBACK_PROVIDER_IDS = NEWS_FEED_PROVIDERS
+    .slice(1)
+    .map(provider => provider.id);
+
 export const API_PROVIDERS = [
     {
         id: 'binance',
