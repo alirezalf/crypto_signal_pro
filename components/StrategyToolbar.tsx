@@ -23,14 +23,14 @@ const StrategyToolbar: React.FC<Props> = ({ config, setConfig, strategy, setStra
         aria-label="انتخاب استراتژی"
         title="انتخاب استراتژی"
       >
-        <option value={StrategyType.HYBRID}>Hybrid Strategy (PRO)</option>
-        <option value={StrategyType.SUPERTREND}>SuperTrend Strategy</option>
-        <option value={StrategyType.BOLLINGER}>Bollinger Bands Strategy</option>
-        <option value={StrategyType.PRICE_ACTION}>Price Action</option>
-        <option value={StrategyType.SMC}>Smart Money (SMC)</option>
-        <option value={StrategyType.ICHIMOKU}>Ichimoku Cloud</option>
-        <option value={StrategyType.RSI}>RSI Momentum</option>
-        <option value={StrategyType.MACD}>MACD Trend</option>
+        <option className="bg-gray-900 text-gray-100" value={StrategyType.HYBRID}>Hybrid Strategy (PRO)</option>
+        <option className="bg-gray-900 text-gray-100" value={StrategyType.SUPERTREND}>SuperTrend Strategy</option>
+        <option className="bg-gray-900 text-gray-100" value={StrategyType.BOLLINGER}>Bollinger Bands Strategy</option>
+        <option className="bg-gray-900 text-gray-100" value={StrategyType.PRICE_ACTION}>Price Action</option>
+        <option className="bg-gray-900 text-gray-100" value={StrategyType.SMC}>Smart Money (SMC)</option>
+        <option className="bg-gray-900 text-gray-100" value={StrategyType.ICHIMOKU}>Ichimoku Cloud</option>
+        <option className="bg-gray-900 text-gray-100" value={StrategyType.RSI}>RSI Momentum</option>
+        <option className="bg-gray-900 text-gray-100" value={StrategyType.MACD}>MACD Trend</option>
       </select>
     </label>
   </div>

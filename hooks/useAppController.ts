@@ -75,7 +75,7 @@ export const useAppController = () => {
     const [alertsEnabled, setAlertsEnabled] = useState(true);
     const [dashboardVisibility, setDashboardVisibility] = useState(DEFAULT_DASHBOARD_VISIBILITY);
     const [isFullScreen, setIsFullScreen] = useState(false);
-    const [chartMode, setChartMode] = useState<'LIVE' | 'PREDICTION'>('LIVE');
+    const [chartMode, setChartMode] = useState<'LIVE' | 'PREDICTION' | 'ANALYSIS'>('LIVE');
 
     // Chart State
     const [activeTool, setActiveTool] = useState<string>('cursor');

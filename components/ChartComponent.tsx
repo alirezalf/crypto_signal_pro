@@ -42,13 +42,14 @@ const ChartComponent = forwardRef<ChartHandle, Props>(({ data, symbol, settings,
       showIchimoku: settings.showIchimoku || activeStrategy === StrategyType.ICHIMOKU,
       showSuperTrend: settings.showSuperTrend || activeStrategy === StrategyType.SUPERTREND,
       showSMC: settings.showSMC || activeStrategy === StrategyType.SMC,
-      showPatterns: settings.showPatterns || activeStrategy === StrategyType.PRICE_ACTION
+      showPatterns: settings.showPatterns || activeStrategy === StrategyType.PRICE_ACTION,
+      showMACD: settings.showMACD || activeStrategy === StrategyType.MACD
   }), [activeStrategy, settings]);
   const showOscillatorPane = !settings.hideAll && (
       !activeStrategy ||
       activeStrategy === StrategyType.RSI ||
-      activeStrategy === StrategyType.MACD ||
-      activeStrategy === StrategyType.HYBRID
+      activeStrategy === StrategyType.HYBRID ||
+      strategyChartSettings.showMACD
   );
 
   // 2. Interaction Hook
@@ -244,12 +245,12 @@ const ChartComponent = forwardRef<ChartHandle, Props>(({ data, symbol, settings,
       </div>
 
       {/* SUB-CHART (RSI/MACD) */}
-      {showOscillatorPane && <div className="h-[18%] w-full border-t border-[#2A2E39] bg-[#131722] flex-none">
+      {showOscillatorPane && <div className="relative h-[18%] w-full flex-none border-t border-[#2A2E39] bg-[#131722]">
         <ResponsiveContainer width="100%" height="100%">
           <ComposedChart data={visibleData} margin={{ top: 5, right: 60, left: 0, bottom: 0 }}>
              <CartesianGrid strokeDasharray="3 3" stroke="#2A2E39" vertical={false} />
              
-             {activeStrategy === StrategyType.MACD ? (
+             {strategyChartSettings.showMACD ? (
                  <>
                     <YAxis yAxisId="macd" orientation="right" hide domain={['auto', 'auto']}/>
                     <Bar yAxisId="macd" dataKey="histogram" fillOpacity={0.5} isAnimationActive={false}>
@@ -271,8 +272,13 @@ const ChartComponent = forwardRef<ChartHandle, Props>(({ data, symbol, settings,
              )}
           </ComposedChart>
         </ResponsiveContainer>
+        {strategyChartSettings.showMACD && !visibleData.some(candle => Number.isFinite(candle.signal)) && (
+            <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-[#131722]/80 text-[10px] text-amber-300">
+                MACD signal line needs at least 34 candles
+            </div>
+        )}
         <div className="absolute bottom-1 left-2 text-[10px] text-[#787B86] font-bold uppercase tracking-wider">
-            {activeStrategy === StrategyType.MACD
+            {strategyChartSettings.showMACD
                 ? 'MACD (12, 26, 9)'
                 : activeStrategy === StrategyType.HYBRID
                     ? 'RSI (14) · Hybrid input'

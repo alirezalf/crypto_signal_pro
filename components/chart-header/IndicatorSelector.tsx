@@ -9,9 +9,13 @@ interface Props {
     setShowChartTypes: (show: boolean) => void;
     chartSettings: ChartSettings;
     onToggleIndicator: (key: keyof ChartSettings) => void;
+    hasValidSignal?: boolean;
 }
 
-const IndicatorSelector: React.FC<Props> = ({ showIndicators, setShowIndicators, setShowChartTypes, chartSettings, onToggleIndicator }) => {
+const IndicatorSelector: React.FC<Props> = ({
+    showIndicators, setShowIndicators, setShowChartTypes,
+    chartSettings, onToggleIndicator, hasValidSignal = false
+}) => {
     const dropdownStyle = { backgroundColor: '#111827', borderColor: '#374151', color: 'white' };
 
     return (
@@ -58,7 +62,9 @@ const IndicatorSelector: React.FC<Props> = ({ showIndicators, setShowIndicators,
                             <Target size={14} className="text-cyan-400"/>
                             <span>
                                 Signal Lines
-                                <span className="block text-[9px] text-gray-500">Entry · Stop · TP3</span>
+                                <span className={`block text-[9px] ${hasValidSignal ? 'text-gray-500' : 'text-amber-400'}`}>
+                                    {hasValidSignal ? 'Entry · Stop · TP3' : 'منتظر سیگنال معتبر'}
+                                </span>
                             </span>
                         </span>
                         {chartSettings.showTradeLines
@@ -86,6 +92,23 @@ const IndicatorSelector: React.FC<Props> = ({ showIndicators, setShowIndicators,
                         {chartSettings.showSuperTrend ? <Eye size={14} className="text-blue-400"/> : <EyeOff size={14} className="text-gray-500"/>}
                     </button>
 
+                    <button
+                        onClick={(e) => { e.stopPropagation(); onToggleIndicator('showMACD'); }}
+                        className="flex items-center justify-between rounded px-3 py-2 text-xs transition-colors hover:bg-gray-700"
+                        title="نمایش خط MACD، خط سیگنال و هیستوگرام در پنل پایین نمودار"
+                    >
+                        <span className="flex items-center gap-2">
+                            <Activity size={14} className="text-blue-400"/>
+                            <span>
+                                MACD (12, 26, 9)
+                                <span className="block text-[9px] text-gray-500">خط MACD · خط سیگنال · هیستوگرام</span>
+                            </span>
+                        </span>
+                        {chartSettings.showMACD
+                            ? <Eye size={14} className="text-blue-400"/>
+                            : <EyeOff size={14} className="text-gray-500"/>}
+                    </button>
+
                     <div className="h-px bg-gray-700 my-1 mx-2"></div>
                     
                     <button onClick={(e) => { e.stopPropagation(); onToggleIndicator('showMA20'); }} className="flex items-center justify-between text-xs px-3 py-2 hover:bg-gray-700 rounded transition-colors">
@@ -101,6 +124,11 @@ const IndicatorSelector: React.FC<Props> = ({ showIndicators, setShowIndicators,
                     <button onClick={(e) => { e.stopPropagation(); onToggleIndicator('showMA100'); }} className="flex items-center justify-between text-xs px-3 py-2 hover:bg-gray-700 rounded transition-colors">
                         <span className="flex items-center gap-2"><TrendingUp size={14} className="text-white"/> MA 100 (White)</span>
                         {chartSettings.showMA100 ? <Eye size={14} className="text-blue-400"/> : <EyeOff size={14} className="text-gray-500"/>}
+                    </button>
+
+                    <button onClick={(e) => { e.stopPropagation(); onToggleIndicator('showEMA200'); }} className="flex items-center justify-between text-xs px-3 py-2 hover:bg-gray-700 rounded transition-colors">
+                        <span className="flex items-center gap-2"><TrendingUp size={14} className="text-sky-400"/> EMA 200 (Sky)</span>
+                        {chartSettings.showEMA200 ? <Eye size={14} className="text-blue-400"/> : <EyeOff size={14} className="text-gray-500"/>}
                     </button>
 
                     <div className="h-px bg-gray-700 my-1 mx-2"></div>

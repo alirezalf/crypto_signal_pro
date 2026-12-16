@@ -84,6 +84,10 @@ export const calculateChartDomain = (data: any[], settings: ChartSettings) => {
                 max = Math.max(max, d.superTrend);
                 min = Math.min(min, d.superTrend);
             }
+            if (settings.showEMA200 && Number.isFinite(d.ema200) && d.ema200 > 0) {
+                max = Math.max(max, d.ema200);
+                min = Math.min(min, d.ema200);
+            }
         }
     }
 

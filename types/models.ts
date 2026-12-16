@@ -90,7 +90,21 @@ export interface Candle {
   superTrendDirection?: 'Bullish' | 'Bearish';
   
   // Pattern Recognition
-  candlePattern?: 'Bullish Engulfing' | 'Bearish Engulfing' | 'Hammer' | 'Shooting Star' | 'Doji' | 'Morning Star' | 'Evening Star' | null;
+  candlePattern?:
+    | 'Bullish Engulfing'
+    | 'Bearish Engulfing'
+    | 'Hammer'
+    | 'Hanging Man'
+    | 'Inverted Hammer'
+    | 'Shooting Star'
+    | 'Doji'
+    | 'Morning Star'
+    | 'Evening Star'
+    | 'Piercing Line'
+    | 'Dark Cloud Cover'
+    | 'Three White Soldiers'
+    | 'Three Black Crows'
+    | null;
   patternDirection?: 'Bullish' | 'Bearish' | 'Neutral';
 
   orderBlock?: 'Bullish' | 'Bearish'; 

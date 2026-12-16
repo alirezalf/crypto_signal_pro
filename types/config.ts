@@ -54,6 +54,8 @@ export interface ChartSettings {
     showMA20?: boolean;
     showMA50?: boolean;
     showMA100?: boolean;
+    showEMA200?: boolean;
+    showMACD?: boolean;
     showTooltip: boolean;
     showPatterns: boolean; // New: Toggle for Candle Patterns
     showChartPatterns2?: boolean;

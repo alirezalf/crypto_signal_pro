@@ -36,6 +36,7 @@ let renderToStaticMarkup;
 let isEligibleMarketScanCoin;
 let hasCompatibleCandleTimeFrame;
 let evaluateMarketCoin;
+let buildMarketBrief;
 let fetchWithRetry;
 let fetchMarketData;
 let fetchMarketDepth;
@@ -135,6 +136,7 @@ before(async () => {
     ({ hasReliableCandleHistory } = await server.ssrLoadModule('/services/marketDataQuality.ts'));
     ({ isEligibleMarketScanCoin, hasCompatibleCandleTimeFrame, evaluateMarketCoin } =
         await server.ssrLoadModule('/services/marketScanner.ts'));
+    ({ buildMarketBrief } = await server.ssrLoadModule('/services/marketBrief.ts'));
 });
 
 after(async () => {
@@ -351,6 +353,69 @@ test('analysis does not invent multi-timeframe data and classifies a confirmed t
     assert.equal(result.technicalScore, Math.round(Math.abs(strategyScore)));
 });
 
+test('market analysis uses supplied closed higher-timeframe candles without fabricating missing intervals', () => {
+    const candles = createCandles();
+    const result = analyzeMarket(candles, config(), StrategyType.RSI, undefined, {
+        timeFrame: TimeFrame.M15,
+        multiTimeframeCandles: {
+            [TimeFrame.H1]: candles
+        }
+    });
+
+    assert.notEqual(result.mtf.h1, 'Unavailable');
+    assert.equal(result.mtf.m15, 'Unavailable');
+    assert.equal(result.mtf.h4, 'Unavailable');
+});
+
+test('market brief explains available indicator evidence and reports missing MACD warmup honestly', () => {
+    const candles = createCandles(80).map((candle, index) => ({
+        ...candle,
+        ema50: candle.close - 1,
+        ema200: candle.close - 2,
+        macd: 2,
+        signal: 3,
+        histogram: -1,
+        rsi: 72,
+        upperBand: candle.close + 4,
+        middleBand: candle.close + 1,
+        lowerBand: candle.close - 4,
+        candlePattern: index === 78 ? 'Bearish Engulfing' : null,
+        patternDirection: index === 78 ? 'Bearish' : undefined
+    }));
+    const signal = {
+        type: SignalType.SELL,
+        technicalScore: 65,
+        strategyScore: -65,
+        mtf: { m15: 'Unavailable', h1: 'Unavailable', h4: 'Unavailable' },
+        reason: [],
+        backtest: { totalTrades: 0, winRate: 0, profitFactor: 0, maxDrawdown: 0, netProfit: 0, trades: [] }
+    };
+    const brief = buildMarketBrief(
+        'BTCUSDT',
+        StrategyType.MACD,
+        TimeFrame.H1,
+        candles,
+        signal,
+        null,
+        { enabled: true, history: [], reviewedSignals: [], experimentalScenarios: [] }
+    );
+
+    assert.equal(brief.bias, 'نزولی');
+    assert.match(brief.evidence.find(item => item.title === 'MACD').detail, /زیر خط سیگنال/);
+    assert.match(brief.evidence.find(item => item.title === 'RSI').detail, /اشباع خرید/);
+
+    const insufficientWarmup = buildMarketBrief(
+        'BTCUSDT',
+        StrategyType.MACD,
+        TimeFrame.H1,
+        candles.map(candle => ({ ...candle, signal: undefined })),
+        signal,
+        null,
+        { enabled: true, history: [], reviewedSignals: [], experimentalScenarios: [] }
+    );
+    assert.match(insufficientWarmup.evidence.find(item => item.title === 'MACD').detail, /۳۴ کندل/);
+});
+
 test('estimated or simulated candles cannot produce a trade signal or backtest', () => {
     const candles = createCandles();
     candles[0].dataQuality = 'simulated';
@@ -464,7 +529,7 @@ test('stored prediction is reproducible and isolated by coin, strategy, and time
     );
 
     assert.equal(forecast.forecastPoints.length, 12);
-    assert.equal(forecast.modelVersion, 4);
+    assert.equal(forecast.modelVersion, 5);
     assert.equal(forecast.forecastPoints[0].timestamp, source.at(-1).timestamp + 3_600_000);
     assert.ok(forecast.forecastPoints.every(point =>
         !('open' in point) && !('high' in point) && !('low' in point) && !('volume' in point)
@@ -582,6 +647,90 @@ test('forecast does not invent drift or uncertainty when historical returns are 
         point.close === 100 && point.uncertaintyLower === 100 && point.uncertaintyUpper === 100
     ));
     assert.ok(buildPredictionChartData(forecast).every(point => point.projectedClose === undefined));
+});
+
+test('forecast adjusts directional projections using forward outcomes from similar historical patterns', () => {
+    const pattern = [0.002, -0.001, 0.003, -0.002, 0.001, 0.002, -0.001, 0.003];
+    const createPatternHistory = futureReturn => {
+        const returns = [];
+        for (let cycle = 0; cycle < 8; cycle++) {
+            returns.push(...pattern, ...Array(12).fill(futureReturn));
+        }
+        returns.push(...pattern);
+
+        let close = 100;
+        const candles = [{
+            time: '0',
+            timestamp: 0,
+            open: close,
+            high: close * 1.001,
+            low: close * 0.999,
+            close,
+            volume: 100
+        }];
+        for (const [index, candleReturn] of returns.entries()) {
+            const open = close;
+            close *= Math.exp(candleReturn);
+            candles.push({
+                time: String(index + 1),
+                timestamp: (index + 1) * 3_600_000,
+                open,
+                high: Math.max(open, close) * 1.001,
+                low: Math.min(open, close) * 0.999,
+                close,
+                volume: 100
+            });
+        }
+        return candles;
+    };
+    const positiveHistory = createPatternHistory(0.004);
+    const negativeHistory = createPatternHistory(-0.004);
+    const signal = { type: SignalType.BUY, technicalScore: 72, strategyScore: 72 };
+    const positiveForecast = createStoredForecast(
+        'BTCUSDT', 'BTCUSDT', StrategyType.RSI, TimeFrame.H1, positiveHistory, signal
+    );
+    const negativeForecast = createStoredForecast(
+        'BTCUSDT', 'BTCUSDT', StrategyType.RSI, TimeFrame.H1, negativeHistory, signal
+    );
+    const positiveMove = positiveForecast.forecastPoints.at(-1).close /
+        positiveHistory.at(-1).close;
+    const negativeMove = negativeForecast.forecastPoints.at(-1).close /
+        negativeHistory.at(-1).close;
+
+    assert.ok(positiveMove > negativeMove);
+});
+
+test('forecast calibration dampens direction and widens its range after repeated realized errors', () => {
+    const source = createCandles(60);
+    const signal = { type: SignalType.BUY, technicalScore: 72, strategyScore: 72 };
+    const baseline = createStoredForecast(
+        'BTCUSDT', 'BTCUSDT', StrategyType.RSI, TimeFrame.H1, source, signal, 1234
+    );
+    const priorObservations = Array.from({ length: 8 }, (_, index) => ({
+        timestamp: index * 3_600_000,
+        actualClose: 110,
+        closeErrorPercent: 20
+    }));
+    const calibrated = createStoredForecast(
+        'BTCUSDT',
+        'BTCUSDT',
+        StrategyType.RSI,
+        TimeFrame.H1,
+        source,
+        signal,
+        1234,
+        priorObservations
+    );
+    const baseClose = source.at(-1).close;
+
+    assert.ok(
+        calibrated.forecastPoints.at(-1).close / baseClose <
+        baseline.forecastPoints.at(-1).close / baseClose
+    );
+    assert.ok(
+        calibrated.forecastPoints.at(-1).uncertaintyUpper >
+        baseline.forecastPoints.at(-1).uncertaintyUpper
+    );
 });
 
 test('forecast candle outcomes distinguish confirmed, failed, forming, upcoming, and missing data', () => {
@@ -1273,6 +1422,7 @@ test('strategy toolbar places compact exchange and strategy controls together', 
 
     assert.match(html, /aria-label="انتخاب صرافی"/);
     assert.match(html, /aria-label="انتخاب استراتژی"/);
+    assert.match(html, /<option class="bg-gray-900 text-gray-100"/);
     assert.doesNotMatch(html, /WebSocket/);
     assert.doesNotMatch(html, /Auto Track/);
 });
@@ -1552,6 +1702,16 @@ test('backtest applies configured fees and slippage', () => {
     const highCost = runBacktest(candles, StrategyType.RSI, highCostConfig);
 
     assert.ok(highCost.netProfit < lowCost.netProfit);
+});
+
+test('backtest supports a separate walk-forward evaluation window', () => {
+    const candles = createCandles();
+    const fullHistory = runBacktest(candles, StrategyType.RSI, config());
+    const holdout = runBacktest(candles, StrategyType.RSI, config(), undefined, 120);
+
+    assert.ok(fullHistory.totalTrades > 0);
+    assert.ok(holdout.trades.every(trade => Number(trade.time) > 120));
+    assert.deepEqual(runBacktest(candles, StrategyType.RSI, config()), fullHistory);
 });
 
 test('trade targets honor configured risk/reward and neutral signals have no targets', () => {

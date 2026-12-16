@@ -1,6 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Candle, Coin, SignalResult, SignalType, StrategyType, TimeFrame, StoredForecast } from '../types';
-import { createStoredForecast, getForecastId, getNextCandleTimestamp } from '../services/forecastEngine';
+import {
+    createStoredForecast,
+    FORECAST_MODEL_VERSION,
+    getForecastId,
+    getNextCandleTimestamp
+} from '../services/forecastEngine';
 import { loadForecasts, saveForecasts } from '../services/serverStorage';
 import { hasReliableCandleHistory } from '../services/marketDataQuality';
 
@@ -48,8 +53,12 @@ export const useChartPrediction = (
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const requestId = useRef(0);
+    const closedCandles = candles.filter(candle =>
+        getNextCandleTimestamp(timeFrame, candle.timestamp) <= Date.now()
+    );
     const candleCount = candles.length;
     const latestCandleTimestamp = candles[candleCount - 1]?.timestamp ?? 0;
+    const latestClosedTimestamp = closedCandles.at(-1)?.timestamp ?? 0;
     const forecastId = coin ? getForecastId(coin.id, strategy, timeFrame) : '';
 
     useEffect(() => {
@@ -72,25 +81,33 @@ export const useChartPrediction = (
                 if (!active || requestId.current !== currentRequestId) return;
 
                 let selected = allForecasts.find(item => item.id === forecastId) ?? null;
-                if (!selected) {
-                    if (candles.length < 30) {
+                const needsRefresh = !selected ||
+                    selected.modelVersion < FORECAST_MODEL_VERSION ||
+                    selected.sourceTimestamp < latestClosedTimestamp;
+                if (needsRefresh) {
+                    if (closedCandles.length < 30) {
                         throw new Error('برای پیش‌بینی به دست‌کم ۳۰ کندل تاریخی نیاز است.');
                     }
-                    if (!hasReliableCandleHistory(candles)) {
+                    if (!hasReliableCandleHistory(closedCandles)) {
                         throw new Error('تاریخچهٔ کندل زنده و معتبر در دسترس نیست؛ پیش‌بینی ساخته نشد.');
                     }
-                    selected = createStoredForecast(
+                    const priorObservations = selected?.observations ?? [];
+                    const replacement = createStoredForecast(
                         coin.id,
                         coin.symbol,
                         strategy,
                         timeFrame,
-                        candles,
+                        closedCandles,
                         signal ?? {
                             type: SignalType.NEUTRAL,
                             technicalScore: 0,
                             strategyScore: 0
-                        }
+                        },
+                        Date.now(),
+                        priorObservations
                     );
+                    replacement.observations = priorObservations;
+                    selected = replacement;
                     const next = [...allForecasts.filter(item => item.id !== forecastId), selected];
                     await saveForecasts(next);
                 }
@@ -116,7 +133,10 @@ export const useChartPrediction = (
         };
         void ensureForecast();
         return () => { active = false; };
-    }, [enabled, forecastId, coin?.id, coin?.symbol, strategy, timeFrame, candleCount, latestCandleTimestamp]);
+    }, [
+        enabled, forecastId, coin?.id, coin?.symbol, strategy, timeFrame,
+        candleCount, latestCandleTimestamp, latestClosedTimestamp
+    ]);
 
     useEffect(() => {
         if (!enabled || !forecast || candles.length === 0) return;
@@ -138,21 +158,25 @@ export const useChartPrediction = (
         setLoading(true);
         setError(null);
         try {
-            if (candles.length < 30 || !hasReliableCandleHistory(candles)) {
+            if (closedCandles.length < 30 || !hasReliableCandleHistory(closedCandles)) {
                 throw new Error('برای بازنشانی، ۳۰ کندل زنده و معتبر لازم است.');
             }
+            const priorObservations = forecast?.observations ?? [];
             const replacement = createStoredForecast(
                 coin.id,
                 coin.symbol,
                 strategy,
                 timeFrame,
-                candles,
+                closedCandles,
                 signal ?? {
                     type: SignalType.NEUTRAL,
                     technicalScore: 0,
                     strategyScore: 0
-                }
+                },
+                Date.now(),
+                priorObservations
             );
+            replacement.observations = priorObservations;
             const allForecasts = await loadForecasts();
             await saveForecasts([
                 ...allForecasts.filter(item => item.id !== replacement.id),
@@ -166,7 +190,7 @@ export const useChartPrediction = (
         } finally {
             setLoading(false);
         }
-    }, [coin, enabled, candles, strategy, timeFrame, signal]);
+    }, [coin, enabled, closedCandles, strategy, timeFrame, signal, forecast]);
 
     return { forecast, loading, error, resetForecast };
 };

@@ -9,7 +9,19 @@ export const detectPatterns = (candles: Candle[]): Candle[] => {
     }));
     if (results.length < 3) return results;
 
-    // Iterate through candles (skipping the very first few to have history)
+    const trendBefore = (index: number): 'Bullish' | 'Bearish' | 'Neutral' => {
+        const start = Math.max(0, index - 5);
+        const firstClose = results[start]?.close;
+        const previousClose = results[index - 1]?.close;
+        if (!Number.isFinite(firstClose) || !Number.isFinite(previousClose) || firstClose <= 0) {
+            return 'Neutral';
+        }
+        const change = (previousClose - firstClose) / firstClose;
+        if (change >= 0.01) return 'Bullish';
+        if (change <= -0.01) return 'Bearish';
+        return 'Neutral';
+    };
+
     for (let i = 2; i < results.length; i++) {
         const curr = results[i];
         const prev = results[i-1];
@@ -38,6 +50,7 @@ export const detectPatterns = (candles: Candle[]): Candle[] => {
         const prevRed = prev.close < prev.open;
         const firstRed = first.close < first.open;
         const firstGreen = first.close > first.open;
+        const beforeTrend = trendBefore(i);
         const isSmallStar = prevBodySize > 0 &&
             prevBodySize <= firstBodySize * 0.5 &&
             prevRange > 0 &&
@@ -46,7 +59,40 @@ export const detectPatterns = (candles: Candle[]): Candle[] => {
         let pattern: Candle['candlePattern'] = null;
         let direction: Candle['patternDirection'] = undefined;
 
-        if (firstRed && firstRange > 0 && firstBodySize >= firstRange * 0.5 &&
+        const threeBullish =
+            first.close > first.open &&
+            prev.close > prev.open &&
+            curr.close > curr.open &&
+            prev.close > first.close &&
+            curr.close > prev.close &&
+            prev.open >= first.open &&
+            prev.open <= first.close &&
+            curr.open >= prev.open &&
+            curr.open <= prev.close &&
+            firstBodySize >= firstRange * 0.45 &&
+            prevBodySize >= prevRange * 0.45 &&
+            bodySize >= totalRange * 0.45;
+        const threeBearish =
+            first.close < first.open &&
+            prev.close < prev.open &&
+            curr.close < curr.open &&
+            prev.close < first.close &&
+            curr.close < prev.close &&
+            prev.open <= first.open &&
+            prev.open >= first.close &&
+            curr.open <= prev.open &&
+            curr.open >= prev.close &&
+            firstBodySize >= firstRange * 0.45 &&
+            prevBodySize >= prevRange * 0.45 &&
+            bodySize >= totalRange * 0.45;
+
+        if (threeBullish) {
+            pattern = 'Three White Soldiers';
+            direction = 'Bullish';
+        } else if (threeBearish) {
+            pattern = 'Three Black Crows';
+            direction = 'Bearish';
+        } else if (firstRed && firstRange > 0 && firstBodySize >= firstRange * 0.5 &&
             isSmallStar && isGreen && close > (first.open + first.close) / 2) {
             pattern = 'Morning Star';
             direction = 'Bullish';
@@ -65,30 +111,58 @@ export const detectPatterns = (candles: Candle[]): Candle[] => {
         // 2. HAMMER (Bullish Reversal)
         // Small body at top, long lower wick (>2x body), little/no upper wick
         // Must happen after a red candle (simplistic trend check)
-        else if (prevRed && lowerWick > bodySize * 2 && upperWick < bodySize * 0.5) {
-            pattern = 'Hammer';
-            direction = 'Bullish';
-        }
-
-        // 3. SHOOTING STAR (Bearish Reversal)
-        // Small body at bottom, long upper wick (>2x body), little/no lower wick
-        // Must happen after a green candle
-        else if (prevGreen && upperWick > bodySize * 2 && lowerWick < bodySize * 0.5) {
-            pattern = 'Shooting Star';
-            direction = 'Bearish';
-        }
-
-        // 4. BULLISH ENGULFING (Strong Reversal)
-        // Current Green completely covers Previous Red
-        else if (isGreen && prevRed && close > prev.open && open < prev.close) {
+        else if (isGreen && prevRed && close > prev.open && open <= prev.close) {
             pattern = 'Bullish Engulfing';
             direction = 'Bullish';
         }
-
-        // 5. BEARISH ENGULFING (Strong Reversal)
-        // Current Red completely covers Previous Green
-        else if (isRed && prevGreen && close < prev.open && open > prev.close) {
+        else if (isRed && prevGreen && close < prev.open && open >= prev.close) {
             pattern = 'Bearish Engulfing';
+            direction = 'Bearish';
+        } else if (
+            prevRed && isGreen && prevRange > 0 &&
+            prevBodySize >= prevRange * 0.45 &&
+            open <= prev.close * 1.005 &&
+            close > (prev.open + prev.close) / 2 &&
+            close < prev.open
+        ) {
+            pattern = 'Piercing Line';
+            direction = 'Bullish';
+        } else if (
+            prevGreen && isRed && prevRange > 0 &&
+            prevBodySize >= prevRange * 0.45 &&
+            open >= prev.close * 0.995 &&
+            close < (prev.open + prev.close) / 2 &&
+            close > prev.open
+        ) {
+            pattern = 'Dark Cloud Cover';
+            direction = 'Bearish';
+        } else if (
+            bodySize > 0 && lowerWick >= bodySize * 2 &&
+            upperWick <= bodySize * 0.4 && isGreen &&
+            beforeTrend === 'Bearish'
+        ) {
+            pattern = 'Hammer';
+            direction = 'Bullish';
+        } else if (
+            bodySize > 0 && lowerWick >= bodySize * 2 &&
+            upperWick <= bodySize * 0.4 && isRed &&
+            beforeTrend === 'Bullish'
+        ) {
+            pattern = 'Hanging Man';
+            direction = 'Bearish';
+        } else if (
+            bodySize > 0 && upperWick >= bodySize * 2 &&
+            lowerWick <= bodySize * 0.4 && isGreen &&
+            beforeTrend === 'Bearish'
+        ) {
+            pattern = 'Inverted Hammer';
+            direction = 'Bullish';
+        } else if (
+            bodySize > 0 && upperWick >= bodySize * 2 &&
+            lowerWick <= bodySize * 0.4 && isRed &&
+            beforeTrend === 'Bullish'
+        ) {
+            pattern = 'Shooting Star';
             direction = 'Bearish';
         }
 

@@ -50,6 +50,7 @@ const ChartLegend: React.FC<Props> = ({
             {showIndicatorLegend && settings.showSMC && <div className="flex items-center gap-1 text-[9px] text-gray-400"><span className="w-2 h-2 rounded border border-green-500/50"></span> Order Blocks</div>}
             {showIndicatorLegend && settings.showFib && <div className="flex items-center gap-1 text-[9px] text-gray-400"><span className="w-2 h-0.5 bg-yellow-500"></span> Fibonacci</div>}
             {showIndicatorLegend && settings.showSuperTrend && <div className="flex items-center gap-1 text-[9px] text-gray-400"><span className="w-2 h-0.5 bg-purple-500"></span> SuperTrend</div>}
+            {showIndicatorLegend && settings.showEMA200 && <div className="flex items-center gap-1 text-[9px] text-gray-400"><span className="w-2 h-0.5 bg-sky-400"></span> EMA 200</div>}
             {showIndicatorLegend && backtestTradeCount > 0 && (
                 <div
                     className="flex items-center gap-1 text-[9px] text-gray-400"

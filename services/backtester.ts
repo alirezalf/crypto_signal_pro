@@ -19,11 +19,12 @@ const getBacktestCacheKey = (
     candles: Candle[],
     strategyType: StrategyType,
     config: StrategyConfig,
-    weights?: StrategyWeights
+    weights?: StrategyWeights,
+    evaluationStartIndex = 0
 ): string => {
     const lastClosedIndex = candles.length - 2;
     const history = JSON.stringify(candles.slice(0, lastClosedIndex + 1));
-    return `${strategyType}|${JSON.stringify(config)}|${JSON.stringify(weights ?? null)}|${history}`;
+    return `${strategyType}|${JSON.stringify(config)}|${JSON.stringify(weights ?? null)}|${evaluationStartIndex}|${history}`;
 };
 
 // Helper to check strategy condition for a specific past candle
@@ -55,7 +56,8 @@ export const runBacktest = (
     candles: Candle[],
     strategyType: StrategyType,
     config: StrategyConfig,
-    weights?: StrategyWeights
+    weights?: StrategyWeights,
+    evaluationStartIndex = 0
 ): BacktestResult => {
     const selectedCandles = getBacktestCandles(candles ?? [], config);
     if (
@@ -67,7 +69,16 @@ export const runBacktest = (
         return { totalTrades: 0, winRate: 0, profitFactor: 0, maxDrawdown: 0, netProfit: 0, trades: [] };
     }
 
-    const cacheKey = getBacktestCacheKey(selectedCandles, strategyType, config, weights);
+    const startIndex = Number.isFinite(evaluationStartIndex)
+        ? Math.max(60, Math.floor(evaluationStartIndex))
+        : 60;
+    const cacheKey = getBacktestCacheKey(
+        selectedCandles,
+        strategyType,
+        config,
+        weights,
+        startIndex
+    );
     const cachedResult = backtestCache.get(cacheKey);
     if (cachedResult) {
         backtestCache.delete(cacheKey);
@@ -89,7 +100,6 @@ export const runBacktest = (
     const tradingFees = config.tradingFees;
     const slippage = config.slippage;
 
-    const startIndex = 60;
     const lastClosedIndex = selectedCandles.length - 2;
 
     let i = startIndex;

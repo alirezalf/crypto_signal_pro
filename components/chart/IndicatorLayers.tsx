@@ -123,6 +123,7 @@ export const IndicatorLayers: React.FC<Props> = ({
             {settings.showMA20 && <Line yAxisId="main" type="monotone" dataKey="ma20" stroke="#facc15" strokeWidth={1.5} dot={false} isAnimationActive={false} connectNulls={true} />}
             {settings.showMA50 && <Line yAxisId="main" type="monotone" dataKey="ma50" stroke="#f97316" strokeWidth={1.5} dot={false} isAnimationActive={false} connectNulls={true} />}
             {settings.showMA100 && <Line yAxisId="main" type="monotone" dataKey="ma100" stroke="#ffffff" strokeWidth={1.5} dot={false} isAnimationActive={false} connectNulls={true} />}
+            {settings.showEMA200 && <Line yAxisId="main" type="monotone" dataKey="ema200" stroke="#38bdf8" strokeWidth={1.5} dot={false} isAnimationActive={false} connectNulls={true} />}
 
             {/* --- FIBONACCI --- */}
             {settings.showFib && fibLevels && (

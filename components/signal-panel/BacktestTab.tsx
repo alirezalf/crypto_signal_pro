@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { SignalResult, Candle, StrategyType, StrategyConfig, StrategyWeights } from '../../types';
+import { SignalResult, Candle, StrategyType, StrategyConfig, StrategyWeights, BacktestResult } from '../../types';
 import { BarChart2, CheckCircle2, XCircle, AlertTriangle, ArrowRight, RefreshCw, Layers } from 'lucide-react';
 import { getBacktestCandles, runBacktest } from '../../services/backtester';
 import { hasReliableCandleHistory } from '../../services/marketDataQuality';
@@ -33,6 +33,7 @@ const BacktestTab: React.FC<Props> = ({
 }) => {
     const { winRate, netProfit, totalTrades, profitFactor, maxDrawdown } = signal.backtest;
     const [bestAlternative, setBestAlternative] = useState<Alternative | null>(null);
+    const [holdoutResult, setHoldoutResult] = useState<BacktestResult | null>(null);
     const [isScanning, setIsScanning] = useState(false);
     const selectedCandles = useMemo(
         () => candles && config ? getBacktestCandles(candles, config) : [],
@@ -50,21 +51,37 @@ const BacktestTab: React.FC<Props> = ({
 
     useEffect(() => {
         setBestAlternative(null);
+        setHoldoutResult(null);
         setIsScanning(false);
 
         if (
-            totalTrades < MIN_SAMPLE_TRADES ||
-            (winRate >= 50 && netProfit >= 0) ||
-            selectedCandles.length < 150 ||
+            selectedCandles.length < 220 ||
             hasUnreliableCandles ||
             !config ||
-            !currentStrategy ||
-            !onStrategyChange
+            !currentStrategy
         ) return;
 
         const timer = setTimeout(() => {
             setIsScanning(true);
             const candlesToTest = selectedCandlesRef.current;
+            const validationStartIndex = Math.floor(candlesToTest.length * 0.7);
+            const validation = runBacktest(
+                candlesToTest,
+                currentStrategy,
+                config,
+                strategyWeights,
+                validationStartIndex
+            );
+            setHoldoutResult(validation);
+            if (
+                totalTrades < MIN_SAMPLE_TRADES ||
+                (winRate >= 50 && netProfit >= 0) ||
+                !onStrategyChange
+            ) {
+                setIsScanning(false);
+                return;
+            }
+
             const strategies = [
                 StrategyType.SUPERTREND,
                 StrategyType.RSI,
@@ -77,20 +94,43 @@ const BacktestTab: React.FC<Props> = ({
             ];
             let best: Alternative | null = null;
             let bestScore = -Infinity;
+            const trainingCandles = candlesToTest.slice(0, validationStartIndex);
 
             for (const strategy of strategies) {
                 if (strategy === currentStrategy) continue;
-                const result = runBacktest(candlesToTest, strategy, config, strategyWeights);
+                const trainingResult = runBacktest(
+                    trainingCandles,
+                    strategy,
+                    config,
+                    strategyWeights
+                );
                 if (
-                    result.totalTrades < MIN_SAMPLE_TRADES ||
-                    result.netProfit <= 0 ||
-                    result.profitFactor <= 1
+                    trainingResult.totalTrades < MIN_SAMPLE_TRADES ||
+                    trainingResult.netProfit <= 0 ||
+                    trainingResult.profitFactor <= 1
                 ) continue;
 
-                const score = result.netProfit / Math.max(result.maxDrawdown, 1);
+                const validationResult = runBacktest(
+                    candlesToTest,
+                    strategy,
+                    config,
+                    strategyWeights,
+                    validationStartIndex
+                );
+                if (
+                    validationResult.totalTrades < MIN_SAMPLE_TRADES ||
+                    validationResult.netProfit <= 0 ||
+                    validationResult.profitFactor <= 1
+                ) continue;
+
+                const score = trainingResult.netProfit / Math.max(trainingResult.maxDrawdown, 1);
                 if (score > bestScore) {
                     bestScore = score;
-                    best = { name: strategy, winRate: result.winRate, profit: result.netProfit };
+                    best = {
+                        name: strategy,
+                        winRate: validationResult.winRate,
+                        profit: validationResult.netProfit
+                    };
                 }
             }
 
@@ -150,8 +190,32 @@ const BacktestTab: React.FC<Props> = ({
     return (
         <div className="space-y-3 animate-fade-in p-2 flex flex-col h-full overflow-y-auto">
             <div className="text-[9px] text-gray-500 px-1">
-                Uses the latest {selectedCandles.length} candles in Settings; return is unleveraged on notional, entry is next candle open, stop is checked before TP2, maximum hold is 48 bars, and configured fees/slippage are included.
+                Full-window replay uses the latest {selectedCandles.length} candles; unleveraged notional, next-candle-open entry, conservative stop-first checks, 48-bar maximum hold, and configured fees/slippage. The holdout below uses the later 30%.
             </div>
+
+            {(isScanning || holdoutResult) && (
+                <div className="shrink-0 rounded border border-violet-500/30 bg-violet-500/5 p-2">
+                    <div className="mb-1 text-[10px] font-bold text-violet-300">
+                        Walk-forward holdout · final 30% of candles
+                    </div>
+                    {isScanning && !holdoutResult ? (
+                        <div className="text-[10px] text-gray-400">Evaluating closed-candle signals…</div>
+                    ) : holdoutResult && holdoutResult.totalTrades < MIN_SAMPLE_TRADES ? (
+                        <div className="text-[10px] text-gray-400">
+                            Insufficient holdout sample: {holdoutResult.totalTrades}/{MIN_SAMPLE_TRADES} trades; no performance conclusion.
+                        </div>
+                    ) : holdoutResult ? (
+                        <div className="grid grid-cols-4 gap-2 text-[9px] text-gray-400">
+                            <span>{holdoutResult.totalTrades} trades</span>
+                            <span>{holdoutResult.winRate.toFixed(1)}% wins</span>
+                            <span className={holdoutResult.netProfit >= 0 ? 'text-emerald-400' : 'text-rose-400'}>
+                                {holdoutResult.netProfit >= 0 ? '+' : ''}{holdoutResult.netProfit.toFixed(2)}% net
+                            </span>
+                            <span>{holdoutResult.maxDrawdown.toFixed(2)}% drawdown</span>
+                        </div>
+                    ) : null}
+                </div>
+            )}
 
             <div className="grid grid-cols-2 gap-2 shrink-0">
                 <div className="bg-gray-800 p-2 rounded border border-gray-700 text-center">
@@ -221,13 +285,13 @@ const BacktestTab: React.FC<Props> = ({
                     <div className="flex items-center gap-2 mb-2">
                         {isScanning ? <RefreshCw size={14} className="animate-spin text-blue-400"/> : <Layers size={14} className="text-blue-400"/>}
                         <span className="text-xs font-bold text-gray-300">
-                            {isScanning ? 'Comparing historical strategies…' : 'Historical comparison (in-sample)'}
+                            {isScanning ? 'Running walk-forward strategy validation…' : 'Walk-forward holdout (out-of-sample)'}
                         </span>
                     </div>
                     {!isScanning && bestAlternative && (
                         <div className="space-y-2">
                             <p className="text-[10px] text-gray-400 leading-relaxed text-justify">
-                                This alternative had a better measured result on the same historical window; the comparison can be overfit and is not a forecast.
+                                Strategy selection uses the first 70% of candles; these results use the later 30%. A small holdout can still be noisy and is not a forecast.
                             </p>
                             <div className="flex justify-between items-center bg-gray-900 p-2 rounded border border-gray-700">
                                 <div>

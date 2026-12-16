@@ -228,6 +228,38 @@ test('three-candle star patterns require a confirmed reversal close', () => {
     assert.equal(indicators.detectPatterns(evening).at(-1).candlePattern, 'Evening Star');
 });
 
+test('expanded candle patterns distinguish piercing lines, hanging men and three-soldier continuations', () => {
+    const make = values => values.map((candle, index) => ({
+        ...createCandles([candle.close])[0],
+        ...candle,
+        timestamp: index
+    }));
+    const piercing = make([
+        { open: 102, close: 103, high: 104, low: 101 },
+        { open: 110, close: 100, high: 111, low: 99 },
+        { open: 99, close: 106, high: 107, low: 98 }
+    ]);
+    const hangingMan = make([
+        { open: 100, close: 101, high: 101.5, low: 99.5 },
+        { open: 101, close: 102, high: 102.5, low: 100.5 },
+        { open: 102, close: 103, high: 103.5, low: 101.5 },
+        { open: 103, close: 104, high: 104.5, low: 102.5 },
+        { open: 104, close: 103.7, high: 104.1, low: 101.8 }
+    ]);
+    const soldiers = make([
+        { open: 110, close: 109, high: 110.5, low: 108.5 },
+        { open: 109, close: 108, high: 109.5, low: 107.5 },
+        { open: 108, close: 107, high: 108.5, low: 106.5 },
+        { open: 107, close: 108.8, high: 109, low: 106.8 },
+        { open: 108.5, close: 110.5, high: 110.7, low: 108.3 },
+        { open: 110.2, close: 112.2, high: 112.4, low: 110 }
+    ]);
+
+    assert.equal(indicators.detectPatterns(piercing).at(-1).candlePattern, 'Piercing Line');
+    assert.equal(indicators.detectPatterns(hangingMan).at(-1).candlePattern, 'Hanging Man');
+    assert.equal(indicators.detectPatterns(soldiers).at(-1).candlePattern, 'Three White Soldiers');
+});
+
 test('pivot, Fibonacci and order-block modules use confirmed prior candles', () => {
     const candles = risingCandles(25);
     Object.assign(candles[0], { high: 110, low: 90, close: 100 });
@@ -367,6 +399,20 @@ test('active SuperTrend overlay contributes to chart auto-scaling', () => {
     assert.ok(domain.maxPrice > 120);
 });
 
+test('EMA 200 overlay contributes to chart auto-scaling when enabled', () => {
+    const domain = calculateChartDomain([{
+        close: 100,
+        candleLow: 99,
+        candleHigh: 101,
+        ema200: 120
+    }], {
+        hideAll: false,
+        showEMA200: true
+    });
+
+    assert.ok(domain.maxPrice > 120);
+});
+
 test('each strategy has an independent registry entry and evaluates to a finite score', () => {
     const processed = processIndicators(risingCandles(120), config());
     const strategyTypes = Object.values(StrategyType);
@@ -444,6 +490,9 @@ test('indicator dropdown exposes candle pattern cards as a standard overlay togg
     assert.match(html, /Candle Patterns/);
     assert.match(html, /Candle Pattern 2/);
     assert.match(html, /Signal Lines/);
+    assert.match(html, /MACD \(12, 26, 9\)/);
+    assert.match(html, /EMA 200/);
+    assert.match(html, /منتظر سیگنال معتبر/);
     assert.match(html, /<button/);
 });
 

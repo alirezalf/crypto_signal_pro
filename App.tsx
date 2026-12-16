@@ -26,12 +26,14 @@ import { useChartPrediction } from './hooks/useChartPrediction';
 import PredictionView from './components/PredictionView';
 import StrategyMethodsModal from './components/StrategyMethodsModal';
 import DashboardViewModal from './components/DashboardViewModal';
+import MarketAnalysisView from './components/MarketAnalysisView';
+import { isValidTradeSetup } from './services/tradeMath';
 
 const App: React.FC = () => {
   const ctrl = useAppController();
   const [marketOverviewView, setMarketOverviewView] = React.useState<'MARKET' | 'PORTFOLIO'>('MARKET');
   const prediction = useChartPrediction(
-      ctrl.chartMode === 'PREDICTION' && !ctrl.isOverview,
+      ctrl.chartMode !== 'LIVE' && !ctrl.isOverview,
       ctrl.isOverview ? null : ctrl.activeCoin,
       ctrl.strategy,
       ctrl.timeFrame,
@@ -200,6 +202,10 @@ const App: React.FC = () => {
                                     isComparing={!!ctrl.chartSettings.compareSymbol}
                                     chartType={ctrl.chartSettings.chartType} setChartType={(t) => ctrl.setChartSettings({...ctrl.chartSettings, chartType: t})}
                                     chartSettings={ctrl.chartSettings} onToggleIndicator={(k) => ctrl.setChartSettings(p => ({...p, [k]: !p[k]}))}
+                                    hasValidSignal={Boolean(
+                                        ctrl.activeChartSignal ||
+                                        (ctrl.chartData?.signal && isValidTradeSetup(ctrl.chartData.signal))
+                                    )}
                                     hoverData={ctrl.hoverData}
                                     chartToolbar={
                                         <ChartToolbar 
@@ -215,7 +221,18 @@ const App: React.FC = () => {
                             </div>}
                             {ctrl.dashboardVisibility.mainContent && <div className="flex-1 flex relative min-h-0 w-full overflow-hidden group z-0">
                                 <div className="flex-1 relative w-full h-full min-h-0">
-                                    {ctrl.chartMode === 'PREDICTION' ? (
+                                    {ctrl.chartMode === 'ANALYSIS' ? (
+                                        <MarketAnalysisView
+                                            symbol={ctrl.activeCoin.symbol}
+                                            timeFrame={ctrl.timeFrame}
+                                            strategy={ctrl.strategy}
+                                            candles={ctrl.chartData.candles}
+                                            signal={ctrl.chartData.signal}
+                                            forecast={prediction.forecast}
+                                            forecastLoading={prediction.loading}
+                                            learningState={ctrl.learningState}
+                                        />
+                                    ) : ctrl.chartMode === 'PREDICTION' ? (
                                         <PredictionView
                                             forecast={prediction.forecast}
                                             currentSignal={ctrl.chartData?.signal ?? null}

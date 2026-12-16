@@ -13,8 +13,8 @@ import MarketSummaryBar from './chart-header/MarketSummaryBar';
 
 interface Props {
   symbol: string;
-  viewMode: 'LIVE' | 'PREDICTION';
-  onChangeViewMode: (mode: 'LIVE' | 'PREDICTION') => void;
+  viewMode: 'LIVE' | 'PREDICTION' | 'ANALYSIS';
+  onChangeViewMode: (mode: 'LIVE' | 'PREDICTION' | 'ANALYSIS') => void;
   timeFrame: TimeFrame;
   setTimeFrame: (t: TimeFrame) => void;
   onSettings: () => void;
@@ -28,6 +28,7 @@ interface Props {
   setChartType: (t: ChartType) => void;
   chartSettings: ChartSettings;
   onToggleIndicator: (key: keyof ChartSettings) => void;
+  hasValidSignal?: boolean;
   hoverData?: HoverData | null;
   chartToolbar?: React.ReactNode;
 }
@@ -35,7 +36,7 @@ interface Props {
 const ChartHeader: React.FC<Props> = ({ 
   symbol, viewMode, onChangeViewMode, timeFrame, setTimeFrame, onSettings,
   currentPrice, open, high, low, onCompare, isComparing,
-  chartType, setChartType, chartSettings, onToggleIndicator,
+  chartType, setChartType, chartSettings, onToggleIndicator, hasValidSignal,
   hoverData, chartToolbar
 }) => {
   const [showIndicators, setShowIndicators] = useState(false);
@@ -120,6 +121,7 @@ const ChartHeader: React.FC<Props> = ({
             setShowChartTypes={setShowChartTypes}
             chartSettings={chartSettings}
             onToggleIndicator={onToggleIndicator}
+            hasValidSignal={hasValidSignal}
           />
         </div>
 

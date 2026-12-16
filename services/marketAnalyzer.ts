@@ -1,15 +1,64 @@
 
-import { Candle, StrategyConfig, StrategyType, SignalResult, SignalType, StrategyWeights } from '../types';
+import { Candle, StrategyConfig, StrategyType, SignalResult, SignalType, StrategyWeights, TimeFrame } from '../types';
 import { runBacktest } from './backtester';
 import { calculateTradeTargets } from './tradeMath';
 import { evaluateStrategy } from './strategyAnalysis';
 import { STRATEGY_MODULES } from './strategies';
+import { hasReliableCandleHistory } from './marketDataQuality';
 
 export interface MarketAnalysisOptions {
   includeBacktest?: boolean;
   confidenceAdjustment?: number;
   learningSampleCount?: number;
+  timeFrame?: TimeFrame;
+  multiTimeframeCandles?: Partial<Record<TimeFrame, Candle[]>>;
 }
+
+const MULTI_TIMEFRAMES = [TimeFrame.M15, TimeFrame.H1, TimeFrame.H4, TimeFrame.D1] as const;
+const TIMEFRAME_WEIGHTS: Record<TimeFrame, number> = {
+  [TimeFrame.M1]: 0,
+  [TimeFrame.M15]: 1,
+  [TimeFrame.H1]: 2,
+  [TimeFrame.H4]: 3,
+  [TimeFrame.D1]: 4,
+  [TimeFrame.W1]: 0,
+  [TimeFrame.MN1]: 0
+};
+
+const getMultiTimeframeContext = (
+  config: StrategyConfig,
+  strategyType: StrategyType,
+  options: MarketAnalysisOptions
+): { mtf: SignalResult['mtf']; scores: Partial<Record<TimeFrame, number>> } => {
+  const scores: Partial<Record<TimeFrame, number>> = {};
+  const minimumCandles = STRATEGY_MODULES[strategyType]?.minimumCandles ?? 50;
+  for (const timeFrame of MULTI_TIMEFRAMES) {
+    const candles = options.multiTimeframeCandles?.[timeFrame];
+    if (
+      !candles ||
+      candles.length < minimumCandles ||
+      !hasReliableCandleHistory(candles)
+    ) continue;
+    const score = evaluateStrategy(candles, config, strategyType).score;
+    if (Number.isFinite(score)) scores[timeFrame] = score;
+  }
+
+  const getBias = (timeFrame: TimeFrame): 'Bullish' | 'Bearish' | 'Neutral' | 'Unavailable' => {
+    const score = scores[timeFrame];
+    if (score === undefined) return 'Unavailable';
+    if (score >= 20) return 'Bullish';
+    if (score <= -20) return 'Bearish';
+    return 'Neutral';
+  };
+  return {
+    mtf: {
+      m15: getBias(TimeFrame.M15),
+      h1: getBias(TimeFrame.H1),
+      h4: getBias(TimeFrame.H4)
+    },
+    scores
+  };
+};
 
 export const getSignalTypeFromScore = (score: number): SignalType => {
   if (score >= 80) return SignalType.STRONG_BUY;
@@ -26,6 +75,7 @@ export const analyzeMarket = (
     weights?: StrategyWeights,
     options: MarketAnalysisOptions = {}
 ): SignalResult => {
+  const multiTimeframe = getMultiTimeframeContext(config, strategyType, options);
   const hasUnreliableCandles = candles?.some(candle => candle.dataQuality) ?? false;
   const strategyModule = STRATEGY_MODULES[strategyType];
   const minimumCandles = Math.max(50, strategyModule?.minimumCandles ?? 50);
@@ -44,7 +94,7 @@ export const analyzeMarket = (
               : [],
           timestamp: Date.now(),
           winRate: 0,
-          mtf: { m15: 'Unavailable', h1: 'Unavailable', h4: 'Unavailable' },
+          mtf: multiTimeframe.mtf,
           longRatio: 50,
           technicalScore: 50,
           strategyScore: 0,
@@ -62,12 +112,37 @@ export const analyzeMarket = (
   const confidenceAdjustment = sampleCount >= 5 && Number.isFinite(requestedAdjustment)
       ? Math.max(0.85, Math.min(1.15, requestedAdjustment))
       : 1;
-  const score = analysis.score * confidenceAdjustment;
+  const calibratedScore = analysis.score * confidenceAdjustment;
+  const selectedTimeframeWeight = TIMEFRAME_WEIGHTS[options.timeFrame ?? TimeFrame.M1];
+  const higherTimeframeScores = MULTI_TIMEFRAMES
+      .filter(timeFrame => TIMEFRAME_WEIGHTS[timeFrame] > selectedTimeframeWeight)
+      .flatMap(timeFrame => {
+          const value = multiTimeframe.scores[timeFrame];
+          const weight = TIMEFRAME_WEIGHTS[timeFrame];
+          return value === undefined || weight === 0 ? [] : [{ value, weight }];
+      });
+  const higherTimeframeWeight = higherTimeframeScores.reduce((sum, item) => sum + item.weight, 0);
+  const higherTimeframeConsensus = higherTimeframeWeight > 0
+      ? higherTimeframeScores.reduce((sum, item) => sum + item.value * item.weight, 0) /
+          higherTimeframeWeight
+      : null;
+  const score = higherTimeframeConsensus === null
+      ? calibratedScore
+      : calibratedScore * 0.8 + higherTimeframeConsensus * 0.2;
   const reasons = [...analysis.reasons];
   if (confidenceAdjustment !== 1) {
       reasons.push(
           `Local outcome calibration ${confidenceAdjustment.toFixed(2)}x from ${sampleCount} closed signals.`
       );
+  }
+  if (higherTimeframeConsensus !== null && Math.abs(higherTimeframeConsensus) >= 20) {
+      const currentDirection = Math.sign(calibratedScore);
+      const timeframeDirection = Math.sign(higherTimeframeConsensus);
+      if (currentDirection !== 0 && currentDirection === timeframeDirection) {
+          reasons.push('Higher-timeframe signals confirm the current direction.');
+      } else if (currentDirection !== 0 && currentDirection !== timeframeDirection) {
+          reasons.push('Higher-timeframe disagreement reduces directional confidence.');
+      }
   }
   const backtest = options.includeBacktest === false
       ? { totalTrades: 0, winRate: 0, profitFactor: 0, maxDrawdown: 0, netProfit: 0, trades: [] }
@@ -86,7 +161,7 @@ export const analyzeMarket = (
       reason: reasons.length > 0 ? Array.from(new Set(reasons)) : ['Market is Neutral'],
       timestamp: Date.now(),
       winRate: backtest.winRate,
-      mtf: { m15: 'Unavailable', h1: 'Unavailable', h4: 'Unavailable' },
+      mtf: multiTimeframe.mtf,
       longRatio: 50 + (score * 0.4), 
       technicalScore: Math.round(Math.abs(score)),
       strategyScore: score,

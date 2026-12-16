@@ -23,10 +23,16 @@ const patternInfo: Record<PatternName, { label: string; meaning: string }> = {
     'Bullish Engulfing': { label: 'پوشا ↑', meaning: 'پوشای صعودی؛ غلبهٔ خریداران و احتمال برگشت صعودی.' },
     'Bearish Engulfing': { label: 'پوشا ↓', meaning: 'پوشای نزولی؛ غلبهٔ فروشندگان و احتمال برگشت نزولی.' },
     Hammer: { label: 'چکش', meaning: 'چکش؛ رد قیمت‌های پایین و احتمال برگشت صعودی.' },
+    'Hanging Man': { label: 'مرد آویزان', meaning: 'مرد آویزان پس از رشد؛ هشدار احتمالی تضعیف خریداران، نیازمند تأیید.' },
+    'Inverted Hammer': { label: 'چکش وارونه', meaning: 'چکش وارونه پس از افت؛ تلاش خریداران برای برگشت که نیازمند تأیید است.' },
     'Shooting Star': { label: 'ستاره', meaning: 'ستارهٔ ثاقب؛ رد قیمت‌های بالا و احتمال برگشت نزولی.' },
     Doji: { label: 'دوجی', meaning: 'دوجی؛ تردید بازار و نبود جهت قطعی.' },
     'Morning Star': { label: 'صبحگاهی', meaning: 'ستارهٔ صبحگاهی؛ احتمال برگشت صعودی پس از افت.' },
-    'Evening Star': { label: 'شامگاهی', meaning: 'ستارهٔ شامگاهی؛ احتمال برگشت نزولی پس از رشد.' }
+    'Evening Star': { label: 'شامگاهی', meaning: 'ستارهٔ شامگاهی؛ احتمال برگشت نزولی پس از رشد.' },
+    'Piercing Line': { label: 'خط نفوذی ↑', meaning: 'خط نفوذی؛ بازگشت بخشی از فشار فروش توسط خریداران، نیازمند تأیید.' },
+    'Dark Cloud Cover': { label: 'ابر تیره ↓', meaning: 'ابر تیره؛ برگشت بخشی از رشد توسط فروشندگان، نیازمند تأیید.' },
+    'Three White Soldiers': { label: 'سه سرباز ↑', meaning: 'سه کندل صعودی متوالی؛ مومنتوم خرید که بهتر است با حجم و مقاومت سنجیده شود.' },
+    'Three Black Crows': { label: 'سه کلاغ ↓', meaning: 'سه کندل نزولی متوالی؛ مومنتوم فروش که بهتر است با حجم و حمایت سنجیده شود.' }
 };
 
 interface PatternMarkerProps {
