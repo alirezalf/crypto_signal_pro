@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
-import { Link as LinkIcon, Globe, CheckCircle2, Wifi, CalendarClock, Database } from 'lucide-react';
+import { Link as LinkIcon, Globe, CheckCircle2, Wifi, CalendarClock, Database, Activity } from 'lucide-react';
 import { StrategyConfig } from '../../types';
+import { BackgroundMonitorStatus, loadBackgroundMonitorStatus } from '../../services/serverStorage';
 import {
     API_PROVIDERS,
     DEFAULT_ECONOMIC_CALENDAR_URL,
@@ -18,12 +19,34 @@ interface Props {
 }
 
 const ApiSettings: React.FC<Props> = ({ appConfig, setAppConfig, handleTestApi, handleSelectApi, handleTestDatabase }) => {
+    const [monitorStatus, setMonitorStatus] = useState<BackgroundMonitorStatus | null>(null);
+    const [monitorStatusError, setMonitorStatusError] = useState<string | null>(null);
     const calendarUrls = appConfig.calendarApiUrls ??
         (appConfig.calendarApiUrl ? [appConfig.calendarApiUrl] : [DEFAULT_ECONOMIC_CALENDAR_URL]);
     const [calendarUrlDraft, setCalendarUrlDraft] = useState(calendarUrls.join('\n'));
     useEffect(() => {
         setCalendarUrlDraft(calendarUrls.join('\n'));
     }, [appConfig.calendarApiUrls, appConfig.calendarApiUrl]);
+    useEffect(() => {
+        let active = true;
+        const refreshMonitorStatus = async () => {
+            try {
+                const status = await loadBackgroundMonitorStatus();
+                if (!active) return;
+                setMonitorStatus(status);
+                setMonitorStatusError(null);
+            } catch (error) {
+                if (!active) return;
+                setMonitorStatusError(error instanceof Error ? error.message : 'وضعیت پایش سرور دریافت نشد.');
+            }
+        };
+        void refreshMonitorStatus();
+        const timer = window.setInterval(() => { void refreshMonitorStatus(); }, 30_000);
+        return () => {
+            active = false;
+            window.clearInterval(timer);
+        };
+    }, []);
     const commitCalendarUrls = () => {
         const urls = calendarUrlDraft.split(/\r?\n/).map(url => url.trim()).filter(Boolean);
         if (urls.length === calendarUrls.length && urls.every((url, index) => url === calendarUrls[index])) return;
@@ -62,6 +85,33 @@ const ApiSettings: React.FC<Props> = ({ appConfig, setAppConfig, handleTestApi, 
                         داده‌های برنامه فقط روی همین رایانه ذخیره می‌شوند و برای این بخش به Firebase یا MySQL نیاز نیست.
                     </p>
                 </div>
+            </div>
+
+            <div className="rounded-lg border border-gray-700 bg-gray-800/50 p-4">
+                <label className="mb-2 flex items-center gap-2 text-sm font-bold text-gray-200">
+                    <Activity size={16} className="text-green-400"/> پایش مستقل سمت سرور
+                </label>
+                {monitorStatus ? (
+                    <div className="space-y-1 text-[10px] leading-5 text-gray-400">
+                        <div>دادهٔ بازار: <span className={monitorStatus.marketStatus === 'live' ? 'text-green-300' : 'text-amber-300'}>
+                            {monitorStatus.marketStatus === 'live' ? 'دریافت شده' : monitorStatus.marketStatus === 'waiting' ? 'در انتظار' : 'ناموجود'}
+                        </span>{monitorStatus.marketProvider ? ` · ${monitorStatus.marketProvider}` : ''}</div>
+                        <div>تحلیل هوشمند: <span className={monitorStatus.scanStatus === 'complete' ? 'text-green-300' : monitorStatus.scanStatus === 'error' ? 'text-red-300' : 'text-amber-300'}>
+                            {monitorStatus.scanStatus === 'complete' ? 'آخرین اسکن کامل شد'
+                                : monitorStatus.scanStatus === 'running' ? 'در حال اسکن'
+                                    : monitorStatus.scanStatus === 'error' ? 'اسکن ناموفق'
+                                        : 'در انتظار اسکن'}
+                        </span>{monitorStatus.lastScanAt ? ` · ${new Date(monitorStatus.lastScanAt).toLocaleString()}` : ''}</div>
+                        {monitorStatus.lastError && <div className="break-words text-red-300">{monitorStatus.lastError}</div>}
+                    </div>
+                ) : (
+                    <p className="text-[10px] leading-5 text-gray-400">
+                        {monitorStatusError || 'هنوز وضعیت پایش ثبت نشده است.'}
+                    </p>
+                )}
+                <p className="mt-2 text-[10px] leading-5 text-gray-500">
+                    اسکن بازار هر ۵ دقیقه و هشدارهای قیمت هر ۱ دقیقه در فرایند Node اجرا می‌شوند؛ خاموشی هاست یا توقف فرایند را خود برنامه نمی‌تواند خنثی کند.
+                </p>
             </div>
 
             {/* Market Data API */}
@@ -169,7 +219,7 @@ const ApiSettings: React.FC<Props> = ({ appConfig, setAppConfig, handleTestApi, 
             {/* Preset Market APIs */}
             <div>
                 <label className="block text-xs font-bold text-gray-400 mb-2 flex items-center gap-2">
-                    <Globe size={14}/> منابع عمومی بازار (بدون کلید API)
+                    <Globe size={14}/>                     منابع بازار با جایگزینی خودکار
                 </label>
                 <div className="space-y-2">
                     {API_PROVIDERS.map((provider) => (
@@ -200,9 +250,9 @@ const ApiSettings: React.FC<Props> = ({ appConfig, setAppConfig, handleTestApi, 
                     ))}
                 </div>
                 <p className="mt-2 text-[10px] text-gray-500">
-                    این منبع برای فهرست بازار و اولویت دریافت کندل‌هاست؛ اگر تاریخچه در منبع انتخابی موجود نباشد،
-                    صرافی‌های عمومی دیگر امتحان می‌شوند. قیمت لحظه‌ای نمودار فعلاً از وب‌سوکت Binance می‌آید.
-                    CoinMarketCap قیمت تجمیعی بازار را ارائه می‌کند، نه قیمت یک صرافی مشخص.
+                    منبع انتخابی برای فهرست بازار اولویت دارد؛ در خطا یا محدودیت دسترسی، منابع بعدی خودکار امتحان می‌شوند.
+                    تاریخچهٔ کندل از صرافی‌های پشتیبانی‌شده دریافت می‌شود و قیمت لحظه‌ای نمودار از وب‌سوکت Binance می‌آید.
+                    CoinMarketCap قیمت تجمیعی بازار را می‌دهد و دسترسی ناشناس آن ممکن است محدود شود.
                 </p>
             </div>
         </div>

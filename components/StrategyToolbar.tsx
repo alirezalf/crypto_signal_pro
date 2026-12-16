@@ -1,18 +1,19 @@
 import React from 'react';
-import { StrategyConfig, StrategyType } from '../types';
+import { Coin, StrategyConfig, StrategyType } from '../types';
 import { Activity } from 'lucide-react';
 import DataSourceSelector from './DataSourceSelector';
 
 interface Props {
   config: StrategyConfig;
   setConfig: (config: StrategyConfig) => void;
+  marketCoins: Coin[];
   strategy: StrategyType;
   setStrategy: (strategy: StrategyType) => void;
 }
 
-const StrategyToolbar: React.FC<Props> = ({ config, setConfig, strategy, setStrategy }) => (
+const StrategyToolbar: React.FC<Props> = ({ config, setConfig, marketCoins, strategy, setStrategy }) => (
   <div className="flex h-11 min-w-0 items-center gap-2 border-b border-gray-800 bg-gray-900 px-2">
-    <DataSourceSelector config={config} setConfig={setConfig} />
+    <DataSourceSelector config={config} setConfig={setConfig} marketCoins={marketCoins} />
     <div className="h-5 w-px shrink-0 bg-gray-800" />
     <label className="flex h-8 min-w-0 max-w-[280px] flex-1 items-center gap-2 rounded-lg border border-gray-700 bg-gray-950 px-2">
       <Activity size={14} className="shrink-0 text-blue-400" />

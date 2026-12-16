@@ -6,6 +6,7 @@ import {
     getForecastId,
     getNextCandleTimestamp
 } from '../services/forecastEngine';
+import { getCandleDuration } from '../services/mockData';
 import { loadForecasts, saveForecasts } from '../services/serverStorage';
 import { hasReliableCandleHistory } from '../services/marketDataQuality';
 
@@ -14,6 +15,17 @@ const isValidObservation = (candle: Candle): boolean =>
     [candle.open, candle.high, candle.low, candle.close].every(value =>
         Number.isFinite(value) && value > 0
     );
+
+const hasFreshClosedHistory = (
+    candles: Candle[],
+    timeFrame: TimeFrame,
+    now: number
+): boolean => {
+    const latestClosed = candles.at(-1)?.timestamp;
+    if (latestClosed === undefined || !Number.isFinite(latestClosed)) return false;
+    return latestClosed <= now &&
+        now - latestClosed <= getCandleDuration(timeFrame) * 2;
+};
 
 const mergeObservations = (
     forecast: StoredForecast,
@@ -81,12 +93,17 @@ export const useChartPrediction = (
                 if (!active || requestId.current !== currentRequestId) return;
 
                 let selected = allForecasts.find(item => item.id === forecastId) ?? null;
+                const hasFreshHistory = hasFreshClosedHistory(closedCandles, timeFrame, Date.now());
                 const needsRefresh = !selected ||
                     selected.modelVersion < FORECAST_MODEL_VERSION ||
-                    selected.sourceTimestamp < latestClosedTimestamp;
+                    selected.sourceTimestamp < latestClosedTimestamp ||
+                    !hasFreshHistory;
                 if (needsRefresh) {
                     if (closedCandles.length < 30) {
                         throw new Error('برای پیش‌بینی به دست‌کم ۳۰ کندل تاریخی نیاز است.');
+                    }
+                    if (!hasFreshHistory) {
+                        throw new Error('آخرین کندل معتبر تازه نیست؛ پیش‌بینی از دادهٔ قدیمی بازسازی نشد. دریافت دادهٔ زنده را بررسی کنید.');
                     }
                     if (!hasReliableCandleHistory(closedCandles)) {
                         throw new Error('تاریخچهٔ کندل زنده و معتبر در دسترس نیست؛ پیش‌بینی ساخته نشد.');
@@ -160,6 +177,9 @@ export const useChartPrediction = (
         try {
             if (closedCandles.length < 30 || !hasReliableCandleHistory(closedCandles)) {
                 throw new Error('برای بازنشانی، ۳۰ کندل زنده و معتبر لازم است.');
+            }
+            if (!hasFreshClosedHistory(closedCandles, timeFrame, Date.now())) {
+                throw new Error('آخرین کندل معتبر تازه نیست؛ بازنشانی با دادهٔ قدیمی انجام نشد. دریافت دادهٔ زنده را بررسی کنید.');
             }
             const priorObservations = forecast?.observations ?? [];
             const replacement = createStoredForecast(

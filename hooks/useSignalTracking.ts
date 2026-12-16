@@ -129,7 +129,11 @@ export const useSignalTracking = (
 
     // --- TELEGRAM NOTIFICATION HELPER ---
     const sendTelegramUpdate = useCallback(async (signal: SentSignal, status: string, price: number) => {
-        if (!telegramConfig.botToken || !telegramConfig.chatId) return;
+        if (
+            telegramConfig.priceAlertsEnabled !== true ||
+            !telegramConfig.botToken ||
+            !telegramConfig.chatId
+        ) return;
 
         const priceMove = (signal.type === 'LONG'
             ? (price - signal.entryPrice) / signal.entryPrice

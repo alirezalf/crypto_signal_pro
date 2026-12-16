@@ -16,6 +16,8 @@ let hasReliableCandleHistory;
 let analyzeMarket;
 let getSignalTypeFromScore;
 let RiskCalculator;
+let BacktestTab;
+let StrategyTracerModal;
 let OrderBook;
 let CoinListItem;
 let CoinTrendSparkline;
@@ -129,6 +131,8 @@ before(async () => {
     } = await server.ssrLoadModule('/services/internalLearning.ts'));
     ({ getSignalTransition } = await server.ssrLoadModule('/services/signalTracking.ts'));
     ({ default: RiskCalculator } = await server.ssrLoadModule('/components/RiskCalculator.tsx'));
+    ({ default: BacktestTab } = await server.ssrLoadModule('/components/signal-panel/BacktestTab.tsx'));
+    ({ default: StrategyTracerModal } = await server.ssrLoadModule('/components/StrategyTracerModal.tsx'));
     ({ default: OrderBook } = await server.ssrLoadModule('/components/OrderBook.tsx'));
     ({ default: CoinListItem } = await server.ssrLoadModule('/components/sidebar/CoinListItem.tsx'));
     ({ default: CoinTrendSparkline } =
@@ -1061,7 +1065,7 @@ test('Bybit spot ticker data can be selected and normalized', async () => {
     }
 });
 
-test('CoinMarketCap keyless listings are accepted as aggregated live market data', async () => {
+test('CoinMarketCap listings are accepted when anonymous access is available', async () => {
     const originalFetch = globalThis.fetch;
     const requestedUrls = [];
     globalThis.fetch = async url => {
@@ -1094,6 +1098,39 @@ test('CoinMarketCap keyless listings are accepted as aggregated live market data
         assert.equal(coins[0].prediction1d, undefined);
         assert.equal(coins[0].marketDataProvider, 'coinmarketcap');
         assert.match(requestedUrls[0], /public-api\/v3\/cryptocurrency\/listings\/latest/);
+    } finally {
+        globalThis.fetch = originalFetch;
+    }
+});
+
+test('default market source tries CoinMarketCap first and falls back on anonymous rate limits', async () => {
+    const originalFetch = globalThis.fetch;
+    const requestedUrls = [];
+    globalThis.fetch = async url => {
+        const requestUrl = String(url);
+        requestedUrls.push(requestUrl);
+        if (requestUrl.includes('coinmarketcap.com')) {
+            return Response.json({
+                status: { error_code: 1022, error_message: 'Anonymous access rate limited' }
+            }, { status: 429 });
+        }
+        if (requestUrl.startsWith('https://data-api.binance.vision/')) {
+            return Response.json([{
+                symbol: 'BTCUSDT',
+                lastPrice: '65000',
+                priceChangePercent: '2',
+                quoteVolume: '1000000'
+            }]);
+        }
+        return Response.json([]);
+    };
+
+    try {
+        const coins = await fetchMarketData(config());
+        assert.equal(coins.length, 1);
+        assert.equal(coins[0].marketDataProvider, 'binance');
+        assert.ok(requestedUrls[0].includes('coinmarketcap.com'));
+        assert.ok(requestedUrls.some(url => url.startsWith('https://data-api.binance.vision/')));
     } finally {
         globalThis.fetch = originalFetch;
     }
@@ -1374,6 +1411,7 @@ test('structural-pattern guide explains and illustrates wedges and flags individ
     assert.match(html, /پرچم صعودی/);
     assert.match(html, /پرچم نزولی/);
     assert.equal((html.match(/شمای شماتیک الگوی ساختاری/g) ?? []).length, 4);
+    assert.doesNotMatch(html, /کنج‌ها و پرچم‌های نموداری/);
 });
 
 test('Fear and Greed and VIX cards have help links and no fabricated fallback values', () => {
@@ -1455,15 +1493,43 @@ test('strategy toolbar places compact exchange and strategy controls together', 
     const html = renderToStaticMarkup(createElement(StrategyToolbar, {
         config: config(),
         setConfig: () => {},
+        marketCoins: [{
+            id: 'BTCUSDT',
+            symbol: 'BTCUSDT',
+            priceSource: 'live',
+            priceUpdatedAt: Date.now(),
+            marketDataProvider: 'coinmarketcap'
+        }],
         strategy: StrategyType.HYBRID,
         setStrategy: () => {}
     }));
 
     assert.match(html, /aria-label="انتخاب صرافی"/);
     assert.match(html, /aria-label="انتخاب استراتژی"/);
+    assert.match(html, /آخرین دریافت فهرست بازار از CoinMarketCap Public تازه است/);
     assert.match(html, /<option class="bg-gray-900 text-gray-100"/);
     assert.doesNotMatch(html, /WebSocket/);
     assert.doesNotMatch(html, /Auto Track/);
+});
+
+test('market status indicator turns stale rather than claiming the selected exchange is operational', () => {
+    const html = renderToStaticMarkup(createElement(StrategyToolbar, {
+        config: config(),
+        setConfig: () => {},
+        marketCoins: [{
+            id: 'BTCUSDT',
+            symbol: 'BTCUSDT',
+            priceSource: 'live',
+            priceUpdatedAt: Date.now() - 3 * 60_000,
+            marketDataProvider: 'binance'
+        }],
+        strategy: StrategyType.HYBRID,
+        setStrategy: () => {}
+    }));
+
+    assert.match(html, /bg-red-500/);
+    assert.match(html, /دادهٔ تازهٔ بازار دریافت نشده/);
+    assert.doesNotMatch(html, /صرافی در دسترس/);
 });
 
 test('active signals separates active and terminal history and keeps delete actions', () => {
@@ -1866,6 +1932,63 @@ test('risk panel explains neutral signals and still shows configured capital and
     assert.match(markup, /این پیام به موجودی حساب مربوط نیست/);
     assert.match(markup, /\$2500\.00/);
     assert.match(markup, /\$50\.00/);
+});
+
+test('risk sizing still works for a valid setup when chart data is stale and warns the user', () => {
+    const markup = renderToStaticMarkup(createElement(RiskCalculator, {
+        config: { ...config(), investmentAmount: 2500, riskPerTradePercent: 2 },
+        signalIsFresh: false,
+        entryPrice: 100,
+        stopLoss: 95,
+        takeProfit1: 105,
+        takeProfit2: 110,
+        takeProfit3: 115,
+        symbol: 'BTCUSDT',
+        signalType: SignalType.BUY
+    }));
+
+    assert.match(markup, /محاسبه بر اساس سطوح سیگنال موجود انجام شده است/);
+    assert.doesNotMatch(markup, /پس از دریافت دادهٔ معتبر، محاسبهٔ ریسک فعال می‌شود/);
+    assert.match(markup, /Position size/);
+});
+
+test('backtest distinguishes missing candle history from a low number of strategy trades', () => {
+    const markup = renderToStaticMarkup(createElement(BacktestTab, {
+        signal: {
+            backtest: {
+                totalTrades: 5,
+                winRate: 60,
+                profitFactor: 1.5,
+                maxDrawdown: 4,
+                netProfit: 2,
+                trades: []
+            }
+        },
+        candles: createCandles(220),
+        coinId: 'BTCUSDT',
+        currentStrategy: StrategyType.RSI,
+        config: { ...config(), backtestCandles: 300 }
+    }));
+
+    assert.match(markup, /دادهٔ تاریخی موجود است \(220 کندل\)/);
+    assert.match(markup, /فقط 5 معامله از حداقل 30 معامله/);
+    assert.match(markup, /این کمبود به معنی قطع بودن API نیست/);
+});
+
+test('strategy tracer title is prominent red text', () => {
+    const markup = renderToStaticMarkup(createElement(StrategyTracerModal, {
+        isOpen: true,
+        onClose: () => {},
+        coin: { symbol: 'BTCUSDT' },
+        activeSignal: undefined,
+        strategyType: StrategyType.RSI,
+        timeFrame: TimeFrame.H1,
+        candles: createCandles(220),
+        config: config(),
+        strategyWeights: {}
+    }));
+
+    assert.match(markup, /class="text-lg font-extrabold text-red-400 md:text-xl"[^>]*>ردیاب دقیق منطق استراتژی/);
 });
 
 test('backtest uses only the configured trailing candle window', () => {

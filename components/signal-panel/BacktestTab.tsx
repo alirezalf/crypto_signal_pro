@@ -154,12 +154,27 @@ const BacktestTab: React.FC<Props> = ({
                 status: 'UNAVAILABLE'
             };
         }
-        if (selectedCandles.length < 150 || totalTrades < MIN_SAMPLE_TRADES) {
+        if (selectedCandles.length < 150) {
             return {
-                title: 'نمونهٔ آماری ناکافی',
-                desc: `برای نتیجه‌گیری حداقل ${MIN_SAMPLE_TRADES} معاملهٔ تاریخی لازم است؛ نتیجهٔ فعلی پیش‌بینی آینده نیست.`,
-                color: 'text-gray-400',
-                borderColor: 'border-gray-700',
+                title: 'تاریخچهٔ کافی برای بک‌تست موجود نیست',
+                desc: `از منبع داده ${selectedCandles.length} کندل معتبر در بازهٔ انتخاب‌شده دریافت شده است؛ برای اجرای بک‌تست حداقل ۱۵۰ کندل لازم است.`,
+                color: 'text-yellow-400',
+                borderColor: 'border-yellow-500/40',
+                status: 'INSUFFICIENT'
+            };
+        }
+        if (totalTrades < MIN_SAMPLE_TRADES) {
+            const requestedCandles = config?.backtestCandles ?? selectedCandles.length;
+            const historyAdvice = selectedCandles.length < requestedCandles
+                ? `با درخواست ${requestedCandles} کندل، منبع ${selectedCandles.length} کندل برگردانده است؛ محدودیت تاریخچهٔ آن منبع یا جفت‌ارز را بررسی کنید.`
+                : selectedCandles.length < 1000
+                    ? 'برای بررسی بازهٔ طولانی‌تر، تعداد کندل بک‌تست را در تنظیمات افزایش دهید (حداکثر ۱۰۰۰).'
+                    : 'با وجود استفاده از سقف ۱۰۰۰ کندل، تعداد معاملات این استراتژی کم است؛ سیگنال‌های بیشتری نباید به‌صورت مصنوعی ساخته شوند.';
+            return {
+                title: totalTrades === 0 ? 'در این بازه معامله‌ای پیدا نشد' : 'تعداد معاملات برای نتیجه‌گیری آماری کم است',
+                desc: `دادهٔ تاریخی موجود است (${selectedCandles.length} کندل)، اما این استراتژی فقط ${totalTrades} معامله از حداقل ${MIN_SAMPLE_TRADES} معاملهٔ لازم برای ارزیابی آماری ساخته است. این کمبود به معنی قطع بودن API نیست؛ آمار بالا نتیجهٔ همین نمونهٔ محدود است. ${historyAdvice} نتیجه پیش‌بینی آینده نیست.`,
+                color: 'text-yellow-400',
+                borderColor: 'border-yellow-500/40',
                 status: 'INSUFFICIENT'
             };
         }
@@ -202,7 +217,7 @@ const BacktestTab: React.FC<Props> = ({
                         <div className="text-[10px] text-gray-400">Evaluating closed-candle signals…</div>
                     ) : holdoutResult && holdoutResult.totalTrades < MIN_SAMPLE_TRADES ? (
                         <div className="text-[10px] text-gray-400">
-                            Insufficient holdout sample: {holdoutResult.totalTrades}/{MIN_SAMPLE_TRADES} trades; no performance conclusion.
+                            نمونهٔ بخش اعتبارسنجی کافی نیست: {holdoutResult.totalTrades} از {MIN_SAMPLE_TRADES} معامله. این بخش فقط ۳۰٪ پایانی تاریخچه است و برای نتیجه‌گیری آماری نمونهٔ کافی ندارد.
                         </div>
                     ) : holdoutResult ? (
                         <div className="grid grid-cols-4 gap-2 text-[9px] text-gray-400">

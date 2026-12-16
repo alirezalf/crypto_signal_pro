@@ -3,17 +3,15 @@
 type PriceCallback = (symbol: string, price: number, time: number, quantity: number) => void;
 
 export class WebSocketManager {
-    private connections: WebSocket[] = [];
+    private connections = new Set<WebSocket>();
     private activeSymbols: string[] = [];
     private callback: PriceCallback | null = null;
-    private reconnectTimer: any = null;
-    private isCleaning = false;
-
-    constructor() {}
+    private reconnectTimers = new Set<ReturnType<typeof setTimeout>>();
+    private generation = 0;
 
     public connect(symbols: string[], callback: PriceCallback) {
-        if (this.isCleaning) return;
-        this.disconnect(); // Clear existing
+        this.disconnect();
+        const generation = this.generation;
         this.activeSymbols = symbols;
         this.callback = callback;
 
@@ -29,65 +27,75 @@ export class WebSocketManager {
 
         // 2. Create connections
         chunks.forEach((chunk, index) => {
-            this.createSocket(chunk, index);
+            this.createSocket(chunk, index, generation);
         });
     }
 
-    private createSocket(chunk: string[], index: number) {
+    private createSocket(chunk: string[], index: number, generation: number, retry = 0) {
+        if (generation !== this.generation || this.activeSymbols.length === 0) return;
         const streams = chunk.map(s => `${s.toLowerCase()}@trade`).join('/');
         const url = `wss://stream.binance.com:9443/stream?streams=${streams}`;
 
         try {
             const ws = new WebSocket(url);
+            this.connections.add(ws);
             
-            ws.onopen = () => {
-                // console.log(`WS Connection ${index + 1} established`);
-            };
-
             ws.onmessage = (event) => {
-                if (!this.callback) return;
+                if (generation !== this.generation || !this.callback) return;
                 try {
                     const msg = JSON.parse(event.data);
-                    if (msg && msg.data) {
+                    if (
+                        msg?.data &&
+                        typeof msg.data.s === 'string' &&
+                        Number.isFinite(Number(msg.data.p)) &&
+                        Number.isFinite(Number(msg.data.T))
+                    ) {
                         // Binance Trade Object: { s: symbol, p: price, q: quantity, T: time }
                         this.callback(msg.data.s, parseFloat(msg.data.p), msg.data.T, parseFloat(msg.data.q));
                     }
-                } catch (e) {
-                    // Ignore JSON parse errors
+                } catch {
+                    // Ignore malformed exchange messages.
                 }
             };
 
-            ws.onerror = (err) => {
-                console.warn(`WS ${index + 1} Error. Retrying...`);
-                // Close will trigger reconnection logic if needed, or we handle here
+            ws.onerror = () => {
+                if (generation === this.generation) {
+                    console.warn(`WebSocket ${index + 1} failed; reconnecting.`);
+                }
             };
 
             ws.onclose = () => {
-                // If this wasn't an intentional disconnect
-                if (this.activeSymbols.length > 0 && !this.isCleaning) {
-                    // Simple exponential backoff could be added here
-                    // For now, quiet failover or auto-recover handled by React effect re-trigger
-                }
+                this.connections.delete(ws);
+                this.scheduleReconnect(chunk, index, generation, retry);
             };
-
-            this.connections.push(ws);
-
-        } catch (e) {
-            console.error("WS Creation Failed", e);
+        } catch (error) {
+            console.error(`WebSocket ${index + 1} creation failed:`, error);
+            this.scheduleReconnect(chunk, index, generation, retry);
         }
     }
 
+    private scheduleReconnect(chunk: string[], index: number, generation: number, retry: number) {
+        if (generation !== this.generation || this.activeSymbols.length === 0) return;
+        const delay = Math.min(30_000, 1_000 * 2 ** Math.min(retry, 5));
+        const timer = setTimeout(() => {
+            this.reconnectTimers.delete(timer);
+            this.createSocket(chunk, index, generation, retry + 1);
+        }, delay);
+        this.reconnectTimers.add(timer);
+    }
+
     public disconnect() {
-        this.isCleaning = true;
+        this.generation++;
+        this.reconnectTimers.forEach(timer => clearTimeout(timer));
+        this.reconnectTimers.clear();
         this.connections.forEach(ws => {
             if (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING) {
                 ws.close();
             }
         });
-        this.connections = [];
+        this.connections.clear();
+        this.activeSymbols = [];
         this.callback = null;
-        if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
-        this.isCleaning = false;
     }
 }
 

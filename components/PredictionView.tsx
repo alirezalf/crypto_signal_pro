@@ -106,7 +106,7 @@ const outcomeLabels: Record<ForecastPointStatus, { label: string; className: str
     unconfirmed: { label: 'تأیید نشد · خارج دامنه', className: 'text-rose-300' },
     forming: { label: 'کندل هنوز بسته نشده', className: 'text-amber-300' },
     upcoming: { label: 'هنوز آغاز نشده', className: 'text-gray-400' },
-    missing: { label: 'بسته شده · دادهٔ واقعی موجود نیست', className: 'text-sky-300' }
+    missing: { label: 'بسته‌شده · کندل منطبق دریافت نشد', className: 'text-sky-300' }
 };
 
 const getSignalDirection = (type: SignalType): 'BUY' | 'SELL' | 'NEUTRAL' =>
@@ -241,6 +241,14 @@ const PredictionView: React.FC<Props> = ({ forecast, currentSignal, loading, err
     const forecastInputsChanged = signalDirectionChanged || strategyBiasChanged;
     const observations = new Map<number, StoredForecast['observations'][number]>();
     forecast.observations.forEach(item => observations.set(item.timestamp, item));
+    const missingOutcomeCount = forecast.forecastPoints.filter(point =>
+        getForecastPointStatus(
+            point,
+            observations.get(point.timestamp),
+            forecast.timeFrame,
+            statusNow
+        ) === 'missing'
+    ).length;
 
     return (
         <div className="flex h-full min-h-0 flex-col gap-2 overflow-y-auto bg-[#131722] p-2 text-gray-200">
@@ -318,7 +326,7 @@ const PredictionView: React.FC<Props> = ({ forecast, currentSignal, loading, err
                         : <div className="mt-1 text-sky-200">پیش‌بینی جهت‌دار ارائه نمی‌شود</div>}
                 </div>
                 <div className="rounded border border-gray-800 bg-gray-900/70 p-2">
-                    <div className="text-gray-500">مقایسهٔ کندل‌های بسته‌شده</div>
+                    <div className="text-gray-500">نتایج واقعی ثبت‌شده</div>
                     <div className="mt-1 font-mono text-gray-100">
                         {forecast.observations.length}
                         {meanAbsoluteError !== null && (
@@ -329,6 +337,12 @@ const PredictionView: React.FC<Props> = ({ forecast, currentSignal, loading, err
                     </div>
                 </div>
             </div>
+
+            {missingOutcomeCount > 0 && (
+                <div role="status" className="shrink-0 rounded border border-sky-500/30 bg-sky-500/5 px-3 py-2 text-[10px] leading-5 text-sky-200">
+                    برای {missingOutcomeCount} کندلِ بسته‌شده، کندل واقعی با همان زمان در تاریخچهٔ دریافت‌شده پیدا نشد؛ این به‌تنهایی نشانهٔ قطع API نیست. نتیجه فقط پس از دریافت کندل معتبر ثبت می‌شود.
+                </div>
+            )}
 
             <div className="min-h-[180px] flex-1 rounded-lg border border-gray-800 bg-[#131722] p-1">
                 <ResponsiveContainer width="100%" height="100%">

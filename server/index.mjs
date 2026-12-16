@@ -1,8 +1,9 @@
 import { createServer } from 'node:http';
 import { createReadStream, existsSync, mkdirSync, statSync } from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createLocalApi, createLocalDatabase } from './localApi.mjs';
+import { createBackgroundMonitor } from './backgroundMonitor.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const host = process.env.HOST || '127.0.0.1';
@@ -13,6 +14,14 @@ mkdirSync(path.dirname(databasePath), { recursive: true });
 
 const database = createLocalDatabase(databasePath);
 const handleApi = createLocalApi(database);
+const backgroundScanner = await import(
+    pathToFileURL(path.join(root, 'dist', 'server', 'backgroundScanner.mjs')).href
+);
+const stopBackgroundMonitor = createBackgroundMonitor(database, {
+    fetchMarketData: backgroundScanner.loadBackgroundMarket,
+    runBackgroundScan: backgroundScanner.runBackgroundScan,
+    getBackgroundLearningAdjustment: backgroundScanner.getBackgroundLearningAdjustment
+});
 let vite;
 
 const server = createServer((request, response) => {
@@ -108,6 +117,7 @@ server.listen(port, host, () => {
 
 const shutdown = async () => {
     server.close();
+    await stopBackgroundMonitor();
     await vite?.close();
     database.close();
 };

@@ -620,6 +620,7 @@ test('indicator dropdown exposes candle pattern cards as a standard overlay togg
     assert.match(html, /راهنمای میانگین نمایی ۲۰۰/);
     assert.equal((html.match(/aria-label="راهنمای /g) ?? []).length, 13);
     assert.doesNotMatch(html, /text-\[9px\]/);
+    assert.doesNotMatch(html, /جدا از الگوهای کندلی|ورود، حد ضرر، هدف سوم|میله واگرایی/);
     assert.match(html, /<button/);
 });
 

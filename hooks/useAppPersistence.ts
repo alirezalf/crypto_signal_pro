@@ -8,7 +8,7 @@ import {
     UserConfigState,
     UIState
 } from '../services/serverStorage';
-import { StrategyConfig, TelegramConfig, ChartSettings } from '../types';
+import { StrategyConfig, TelegramConfig, ChartSettings, StrategyType, TimeFrame } from '../types';
 
 export const useAppPersistence = (
     isAuthenticated: boolean,
@@ -16,7 +16,9 @@ export const useAppPersistence = (
     chartSettings: ChartSettings,
     autoSignalEnabled: boolean,
     alertsEnabled: boolean,
-    dashboardVisibility: DashboardVisibility
+    dashboardVisibility: DashboardVisibility,
+    strategy: StrategyType,
+    timeFrame: TimeFrame
 ) => {
     const isLoadedRef = useRef(false);
     const [isReady, setIsReady] = useState(false);
@@ -94,6 +96,8 @@ export const useAppPersistence = (
     useEffect(() => { void saveUIField('autoSignalEnabled', autoSignalEnabled); }, [autoSignalEnabled, saveUIField]);
     useEffect(() => { void saveUIField('alertsEnabled', alertsEnabled); }, [alertsEnabled, saveUIField]);
     useEffect(() => { void saveUIField('dashboardVisibility', dashboardVisibility); }, [dashboardVisibility, saveUIField]);
+    useEffect(() => { void saveUIField('strategy', strategy); }, [strategy, saveUIField]);
+    useEffect(() => { void saveUIField('timeFrame', timeFrame); }, [timeFrame, saveUIField]);
 
     const saveConfigManual = useCallback(async (
         telegramConfig: TelegramConfig,

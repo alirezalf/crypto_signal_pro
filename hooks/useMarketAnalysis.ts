@@ -315,6 +315,92 @@ export const useMarketAnalysis = (
   }, [activeTabs, config, timeFrame]);
 
   useEffect(() => {
+      let active = true;
+      const refreshWithoutLiveTicks = async () => {
+          const now = Date.now();
+          await Promise.all(activeTabs.map(async coinId => {
+              const coin = coinsRef.current.find(item => item.id === coinId);
+              if (
+                  !coin ||
+                  !historyRef.current[coinId] ||
+                  refreshingHistoryRef.current.has(coinId)
+              ) return;
+
+              const latestTick = latestPricesRef.current[coin.symbol];
+              if (latestTick && now - latestTick.time <= 30_000) return;
+
+              refreshingHistoryRef.current.add(coinId);
+              const requestTimeFrame = timeFrameRef.current;
+              const requestLimit = historyLimitRef.current;
+              try {
+                  const refreshedCandles = await fetchCandleHistory(
+                      coin,
+                      requestTimeFrame,
+                      requestLimit,
+                      {
+                          allowSimulatedFallback: false,
+                          preferredApiId: analysisContextRef.current.config.activeApiId
+                      }
+                  );
+                  if (
+                      !active ||
+                      !isMountedRef.current ||
+                      timeFrameRef.current !== requestTimeFrame ||
+                      historyLimitRef.current !== requestLimit ||
+                      refreshedCandles.length === 0
+                  ) return;
+
+                  const latestCandle = refreshedCandles.at(-1);
+                  const duration = getCandleDuration(requestTimeFrame);
+                  const receivedAt = Date.now();
+                  if (
+                      !latestCandle ||
+                      !Number.isFinite(latestCandle.timestamp) ||
+                      latestCandle.timestamp > receivedAt + duration ||
+                      receivedAt - latestCandle.timestamp > duration * 2
+                  ) {
+                      console.warn(`REST candle fallback returned stale history for ${coinId}.`);
+                      return;
+                  }
+
+                  const newestTick = latestPricesRef.current[coin.symbol];
+                  if (newestTick && Date.now() - newestTick.time <= 30_000) return;
+
+                  historyRef.current[coinId] = refreshedCandles;
+                  const context = analysisContextRef.current;
+                  const processed = processIndicators(refreshedCandles, context.config);
+                  setMarketData(previous => ({
+                      ...previous,
+                      [coinId]: {
+                          candles: processed,
+                          signal: analyzeMarket(
+                              processed,
+                              context.config,
+                              context.strategy,
+                              context.strategyWeights,
+                              getAnalysisOptions(coinId, requestTimeFrame, context)
+                          ),
+                          lastPrice: latestCandle.close,
+                          updatedAt: receivedAt,
+                          priceSource: 'history'
+                      }
+                  }));
+              } catch (error) {
+                  console.warn(`REST candle fallback failed for ${coinId}:`, error);
+              } finally {
+                  refreshingHistoryRef.current.delete(coinId);
+              }
+          }));
+      };
+
+      const timer = window.setInterval(() => { void refreshWithoutLiveTicks(); }, 60_000);
+      return () => {
+          active = false;
+          window.clearInterval(timer);
+      };
+  }, [activeTabs, config.activeApiId]);
+
+  useEffect(() => {
       const updates: Record<string, MarketDataState> = {};
       for (const coinId of activeTabs) {
           const candles = historyRef.current[coinId];

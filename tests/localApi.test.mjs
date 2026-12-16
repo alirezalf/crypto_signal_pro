@@ -161,6 +161,38 @@ test('requires a one-time initial admin setup and authenticates that account', a
     assert.equal(login.body.user.role, 'admin');
 });
 
+test('exposes persisted background monitor status only to its authenticated user', async () => {
+    const setup = await request('/api/auth/setup', json('POST', {
+        username: 'monitor-admin',
+        password: 'secure passphrase'
+    }));
+    const userId = Number(database.prepare('SELECT id FROM users WHERE username = ?')
+        .get('monitor-admin').id);
+    database.prepare(`
+        INSERT INTO background_monitor_state (
+            user_id, market_status, market_provider, market_updated_at,
+            scan_status, last_scan_at, candidates_json
+        ) VALUES (?, 'live', 'coinmarketcap', 1800000000000, 'complete', 1799999990000, ?)
+    `).run(userId, JSON.stringify([{ symbol: 'BTCUSDT', score: 55 }]));
+
+    const unauthenticated = await request('/api/monitor/status');
+    assert.equal(unauthenticated.response.status, 401);
+
+    const authenticated = await request('/api/monitor/status', {
+        token: setup.body.user.token
+    });
+    assert.equal(authenticated.response.status, 200);
+    assert.deepEqual(authenticated.body.data, {
+        marketStatus: 'live',
+        marketProvider: 'coinmarketcap',
+        marketUpdatedAt: 1800000000000,
+        scanStatus: 'complete',
+        lastScanAt: 1799999990000,
+        lastError: null,
+        candidates: [{ symbol: 'BTCUSDT', score: 55 }]
+    });
+});
+
 test('accepts Persian usernames for setup and login', async () => {
     const setup = await request('/api/auth/setup', json('POST', {
         username: 'مدیر محلی',

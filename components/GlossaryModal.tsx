@@ -14,6 +14,9 @@ interface Props {
 
 const GlossaryModal: React.FC<Props> = ({ isOpen, onClose, initialTerm }) => {
   const [search, setSearch] = useState(initialTerm ?? '');
+  const isCandlePatternGuide = search.trim() === 'الگوهای کندلی';
+  const isChartStructureGuide = search.trim() === 'الگوهای ساختاری';
+  const isIllustratedGuide = isCandlePatternGuide || isChartStructureGuide;
   
   useEffect(() => {
       if (isOpen && initialTerm) {
@@ -26,20 +29,20 @@ const GlossaryModal: React.FC<Props> = ({ isOpen, onClose, initialTerm }) => {
   const filteredData = useMemo(() => {
       if (!search) return GLOSSARY_DATA;
       const lowerSearch = search.toLowerCase();
-      return GLOSSARY_DATA.filter(item => 
-          item.term.toLowerCase().includes(lowerSearch) || 
-          item.fa.includes(search) ||
-          item.desc.toLowerCase().includes(lowerSearch) ||
-          item.cat.toLowerCase() === lowerSearch
+      return GLOSSARY_DATA.filter(item =>
+          !(isChartStructureGuide && item.term === 'الگوهای ساختاری') &&
+          (
+              item.term.toLowerCase().includes(lowerSearch) ||
+              item.fa.includes(search) ||
+              item.desc.toLowerCase().includes(lowerSearch) ||
+              item.cat.toLowerCase() === lowerSearch
+          )
       ).sort((a,b) => {
           if (a.term.toLowerCase() === lowerSearch) return -1;
           if (b.term.toLowerCase() === lowerSearch) return 1;
           return 0;
       });
-  }, [search]);
-  const isCandlePatternGuide = search.trim() === 'الگوهای کندلی';
-  const isChartStructureGuide = search.trim() === 'الگوهای ساختاری';
-  const isIllustratedGuide = isCandlePatternGuide || isChartStructureGuide;
+  }, [search, isChartStructureGuide]);
 
   if (!isOpen) return null;
 

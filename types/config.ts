@@ -31,6 +31,8 @@ export interface TelegramConfig {
   userId?: string; 
   channelUsername?: string;
   isVerified?: boolean;
+  priceAlertsEnabled?: boolean;
+  priceAlertThresholdPercent?: number;
 }
 
 export interface ChartSettings {

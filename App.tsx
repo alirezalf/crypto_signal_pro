@@ -166,6 +166,7 @@ const App: React.FC = () => {
                 ctrl.dashboardVisibility.strategyToolbar ? (
                     <StrategyToolbar 
                         config={ctrl.config} setConfig={ctrl.setConfig} 
+                        marketCoins={ctrl.marketCoins}
                         strategy={ctrl.strategy} setStrategy={handleStrategyChange} 
                     />
                 ) : null
@@ -287,6 +288,8 @@ const App: React.FC = () => {
                     chartSettings: ctrl.chartSettings,
                     autoSignalEnabled: ctrl.autoSignalEnabled,
                     alertsEnabled: ctrl.alertsEnabled,
+                    strategy: ctrl.strategy,
+                    timeFrame: ctrl.timeFrame,
                     dashboardVisibility: ctrl.dashboardVisibility
                 }
             )}

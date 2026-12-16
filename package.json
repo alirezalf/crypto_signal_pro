@@ -7,8 +7,8 @@
     "node": ">=22.13.0"
   },
   "scripts": {
-    "dev": "node server/index.mjs --dev",
-    "build": "vite build",
+    "dev": "node server/buildBackgroundScanner.mjs && node server/index.mjs --dev",
+    "build": "vite build && node server/buildBackgroundScanner.mjs",
     "start": "node server/index.mjs",
     "preview": "node server/index.mjs",
     "test": "node --test"

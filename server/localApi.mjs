@@ -9,7 +9,10 @@ const NEWS_FEEDS = Object.freeze({
     cryptoslate: 'https://cryptoslate.com/feed/'
 });
 const STORAGE_KEYS = new Set(['app_config', 'app_ui', 'signals', 'weights', 'forecasts', 'learning']);
-const UI_FIELDS = new Set(['activeTabs', 'chartSettings', 'autoSignalEnabled', 'alertsEnabled', 'dashboardVisibility']);
+const UI_FIELDS = new Set([
+    'activeTabs', 'chartSettings', 'autoSignalEnabled', 'alertsEnabled',
+    'strategy', 'timeFrame', 'dashboardVisibility'
+]);
 
 class ApiError extends Error {
     constructor(status, message) {
@@ -226,6 +229,27 @@ export const createLocalDatabase = (databasePath) => {
             updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
             PRIMARY KEY (user_id, storage_key)
         );
+        CREATE TABLE IF NOT EXISTS background_monitor_state (
+            user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+            market_status TEXT NOT NULL DEFAULT 'waiting',
+            market_provider TEXT,
+            market_updated_at INTEGER,
+            scan_status TEXT NOT NULL DEFAULT 'waiting',
+            last_scan_at INTEGER,
+            last_error TEXT,
+            candidates_json TEXT NOT NULL DEFAULT '[]'
+        );
+        CREATE TABLE IF NOT EXISTS background_price_alert_state (
+            user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            symbol TEXT NOT NULL,
+            last_change REAL NOT NULL,
+            was_above_threshold INTEGER NOT NULL,
+            pending_change REAL,
+            pending_direction TEXT,
+            last_attempt_at INTEGER,
+            last_alert_at INTEGER,
+            PRIMARY KEY (user_id, symbol)
+        );
     `);
     return database;
 };
@@ -363,6 +387,28 @@ export const createLocalApi = (database, fetchImpl = fetch) => {
             }
 
             const currentUser = getUserFromRequest(request);
+            if (path === '/api/monitor/status' && method === 'GET') {
+                if (!currentUser) throw new ApiError(401, 'Authentication required');
+                const row = database.prepare(`
+                    SELECT market_status, market_provider, market_updated_at,
+                           scan_status, last_scan_at, last_error, candidates_json
+                    FROM background_monitor_state WHERE user_id = ?
+                `).get(currentUser.userId);
+                sendJson(response, 200, {
+                    success: true,
+                    data: row ? {
+                        marketStatus: row.market_status,
+                        marketProvider: row.market_provider,
+                        marketUpdatedAt: row.market_updated_at,
+                        scanStatus: row.scan_status,
+                        lastScanAt: row.last_scan_at,
+                        lastError: row.last_error,
+                        candidates: JSON.parse(row.candidates_json)
+                    } : null
+                });
+                return;
+            }
+
             if (path.startsWith('/api/auth/') && path !== '/api/auth/login' && path !== '/api/auth/setup' && path !== '/api/auth/setup-status') {
                 if (!currentUser) throw new ApiError(401, 'Authentication required');
                 if (path === '/api/auth/session' && method === 'GET') {

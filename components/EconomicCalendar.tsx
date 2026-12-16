@@ -88,7 +88,12 @@ const EconomicCalendar: React.FC<Props> = ({ onOpenGuide, apiUrls }) => {
                      <div className="text-[10px] text-gray-500">رویداد آینده‌ای در فید این هفته پیدا نشد.</div>
                  )}
                  {events.map((evt, i) => (
-                     <div key={i} className="flex items-center justify-between text-[10px] group cursor-default hover:bg-gray-800/50 p-1 rounded transition-colors">
+                     <div
+                         key={i}
+                         title={`${evt.event} · ${evt.currency} · ${evt.impact} · ${new Date(evt.time).toLocaleString()}`}
+                         aria-label={`${evt.event}، ارز ${evt.currency}، اهمیت ${evt.impact}، ${new Date(evt.time).toLocaleString()}`}
+                         className="flex items-center justify-between text-[10px] group cursor-default hover:bg-gray-800/50 p-1 rounded transition-colors"
+                     >
                          <span className="text-gray-500 w-20 shrink-0 font-mono" title={new Date(evt.time).toLocaleString()}>
                              {new Date(evt.time).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}
                          </span>

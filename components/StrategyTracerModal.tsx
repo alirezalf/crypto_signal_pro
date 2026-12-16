@@ -108,7 +108,7 @@ const StrategyTracerModal: React.FC<Props> = ({
                     <div className="flex items-center gap-3">
                         <BrainCircuit size={22} className="text-blue-400" />
                         <div>
-                            <h2 id="strategy-tracer-title" className="text-sm font-bold text-white md:text-base">
+                            <h2 id="strategy-tracer-title" className="text-lg font-extrabold text-red-400 md:text-xl">
                                 ردیاب دقیق منطق استراتژی
                             </h2>
                             <p className="text-[10px] text-gray-400">

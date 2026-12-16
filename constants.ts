@@ -23,6 +23,12 @@ export const DEFAULT_NEWS_FALLBACK_PROVIDER_IDS = NEWS_FEED_PROVIDERS
 
 export const API_PROVIDERS = [
     {
+        id: 'coinmarketcap',
+        name: 'CoinMarketCap Public',
+        url: 'https://pro-api.coinmarketcap.com/public-api/v3/cryptocurrency/listings/latest?start=1&limit=250&convert=USD',
+        description: 'دادهٔ تجمیعی بازار؛ دسترسی ناشناس ممکن است محدود یا با خطای 429 روبه‌رو شود و در آن حالت منبع بعدی استفاده می‌شود.'
+    },
+    {
         id: 'binance',
         name: 'Binance Spot',
         url: 'https://data-api.binance.vision/api/v3/ticker/24hr',
@@ -39,20 +45,14 @@ export const API_PROVIDERS = [
         name: 'Bybit Spot',
         url: 'https://api.bybit.com/v5/market/tickers?category=spot',
         description: 'تیکرهای بازار اسپات؛ رایگان و بدون حساب یا کلید API.'
-    },
-    {
-        id: 'coinmarketcap',
-        name: 'CoinMarketCap Public',
-        url: 'https://pro-api.coinmarketcap.com/public-api/v3/cryptocurrency/listings/latest?start=1&limit=250&convert=USD',
-        description: 'دادهٔ تجمیعی بازار؛ دسترسی عمومی رایگان و بدون کلید، با محدودیت نرخ درخواست.'
     }
 ];
 
 export const EXCHANGES = [
-    { id: 'binance', name: 'Binance', status: 'Operational' },
-    { id: 'kucoin', name: 'KuCoin', status: 'Operational' },
-    { id: 'bybit', name: 'Bybit', status: 'Maintenance' },
-    { id: 'mexc', name: 'MEXC', status: 'Operational' },
-    { id: 'coinex', name: 'CoinEx', status: 'Operational' },
+    { id: 'binance', name: 'Binance' },
+    { id: 'kucoin', name: 'KuCoin' },
+    { id: 'bybit', name: 'Bybit' },
+    { id: 'mexc', name: 'MEXC' },
+    { id: 'coinex', name: 'CoinEx' },
 ];
 

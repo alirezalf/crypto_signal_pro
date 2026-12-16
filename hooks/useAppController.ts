@@ -113,7 +113,7 @@ export const useAppController = () => {
         rsiPeriod: 14, rsiOverbought: 70, rsiOversold: 30, macdFast: 12, macdSlow: 26, macdSignal: 9,
         riskRewardRatio: 2, investmentAmount: 1000, leverage: 10, slippage: 0.05, tradingFees: 0.1,
         riskPerTradePercent: 1,
-        exchange: 'binance', apiSource: 'WebSocket', activeApiId: 'binance', backtestCandles: 300,
+        exchange: 'binance', apiSource: 'WebSocket', activeApiId: 'coinmarketcap', backtestCandles: 300,
         calendarApiUrl: DEFAULT_ECONOMIC_CALENDAR_URL,
         calendarApiUrls: [DEFAULT_ECONOMIC_CALENDAR_URL],
         newsPrimaryProvider: DEFAULT_NEWS_PROVIDER_ID,
@@ -123,6 +123,8 @@ export const useAppController = () => {
     const [telegramConfig, setTelegramConfig] = useState<TelegramConfig>({
         botToken: '',
         chatId: '',
+        priceAlertsEnabled: false,
+        priceAlertThresholdPercent: 5,
         userId: '', channelUsername: '', isVerified: false
     });
 
@@ -130,12 +132,22 @@ export const useAppController = () => {
     useEffect(() => { openTabsRef.current = openTabs; }, [openTabs]);
 
     const { isReady, loadedConfig, loadedUI, persistenceError, saveConfigManual } = useAppPersistence(
-        isAuthenticated, openTabs, chartSettings, autoSignalEnabled, alertsEnabled, dashboardVisibility
+        isAuthenticated, openTabs, chartSettings, autoSignalEnabled, alertsEnabled, dashboardVisibility,
+        strategy, timeFrame
     );
 
     useEffect(() => {
         if (loadedConfig) {
-            if (loadedConfig.telegramConfig) setTelegramConfig(loadedConfig.telegramConfig);
+            if (loadedConfig.telegramConfig) {
+                const savedThreshold = loadedConfig.telegramConfig.priceAlertThresholdPercent;
+                setTelegramConfig({
+                    ...loadedConfig.telegramConfig,
+                    priceAlertsEnabled: loadedConfig.telegramConfig.priceAlertsEnabled === true,
+                    priceAlertThresholdPercent: typeof savedThreshold === 'number' && Number.isFinite(savedThreshold)
+                        ? Math.max(0.1, Math.min(100, savedThreshold))
+                        : 5
+                });
+            }
             if (loadedConfig.strategyConfig) {
                 const loadedStrategyConfig = loadedConfig.strategyConfig;
                 const macdSlow = Math.max(
@@ -167,8 +179,10 @@ export const useAppController = () => {
                     activeApiId: loadedStrategyConfig.customApiUrl
                         ? loadedStrategyConfig.activeApiId
                         : API_PROVIDERS.some(provider => provider.id === loadedStrategyConfig.activeApiId)
-                            ? loadedStrategyConfig.activeApiId
-                            : 'binance',
+                            ? loadedStrategyConfig.activeApiId === 'binance'
+                                ? 'coinmarketcap'
+                                : loadedStrategyConfig.activeApiId
+                            : 'coinmarketcap',
                     rsiPeriod: Math.max(2, Math.min(100,
                         Number.isInteger(loadedStrategyConfig.rsiPeriod) ? loadedStrategyConfig.rsiPeriod : 14)),
                     macdSlow,
@@ -188,6 +202,12 @@ export const useAppController = () => {
             if (loadedUI.chartSettings) setChartSettings(prev => ({ ...prev, ...loadedUI.chartSettings }));
             if (loadedUI.autoSignalEnabled !== undefined) setAutoSignalEnabled(loadedUI.autoSignalEnabled);
             if (loadedUI.alertsEnabled !== undefined) setAlertsEnabled(loadedUI.alertsEnabled);
+            if (loadedUI.strategy && Object.values(StrategyType).includes(loadedUI.strategy)) {
+                setStrategy(loadedUI.strategy);
+            }
+            if (loadedUI.timeFrame && Object.values(TimeFrame).includes(loadedUI.timeFrame)) {
+                setTimeFrame(loadedUI.timeFrame);
+            }
             if (loadedUI.dashboardVisibility) {
                 setDashboardVisibility(previous => ({ ...previous, ...loadedUI.dashboardVisibility }));
             }

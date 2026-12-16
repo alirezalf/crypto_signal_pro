@@ -155,7 +155,7 @@ export const fetchMarketData = async (config?: StrategyConfig): Promise<Coin[]> 
             : [provider.url];
         for (const url of urls) {
             try {
-                const data = await fetchWithRetry(url, 1, 10000);
+                const data = await fetchWithRetry(url, 1, 10000, typeof window !== 'undefined');
                 const records = provider.id === 'kucoin'
                     ? data?.data?.ticker
                     : provider.id === 'bybit'

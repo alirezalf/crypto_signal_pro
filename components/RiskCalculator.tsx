@@ -61,7 +61,7 @@ const RiskCalculator: React.FC<Props> = ({
             : 'تنظیم نشده';
 
     const plan = useMemo(() => {
-        if (!signalIsFresh || !direction || !hasValidTradeSetup || takeProfit3 === undefined) return null;
+        if (!direction || !hasValidTradeSetup || takeProfit3 === undefined) return null;
         return calculateRiskPlan({
             balance,
             riskPercent,
@@ -75,7 +75,7 @@ const RiskCalculator: React.FC<Props> = ({
         });
     }, [
         balance, config.slippage, config.tradingFees, direction, entryPrice, leverage,
-        hasValidTradeSetup, riskPercent, signalIsFresh, stopLoss, takeProfit1, takeProfit2,
+        hasValidTradeSetup, riskPercent, stopLoss, takeProfit1, takeProfit2,
         takeProfit3
     ]);
 
@@ -99,9 +99,7 @@ const RiskCalculator: React.FC<Props> = ({
     }, [config.slippage, config.tradingFees, direction, entryPrice, plan, takeProfit1, takeProfit2, takeProfit3]);
 
     if (!plan || !direction || takeProfit3 === undefined) {
-        const unavailableReason = !signalIsFresh
-            ? 'داده‌های قیمت این نمودار تازه یا معتبر نیست؛ پس از دریافت دادهٔ معتبر، محاسبهٔ ریسک فعال می‌شود.'
-            : !direction
+        const unavailableReason = !direction
                 ? 'سیگنال فعلی جهت خرید یا فروش ندارد. برای محاسبهٔ حجم، ورود، استاپ و اهداف باید یک سیگنال جهت‌دار معتبر وجود داشته باشد. این پیام به موجودی حساب مربوط نیست.'
                 : !hasValidTradeSetup
                     ? 'قیمت ورود، استاپ یا اهداف سیگنال معتبر و به‌ترتیب نیستند؛ پلن ریسک تا اصلاح سطوح محاسبه نمی‌شود.'
@@ -152,6 +150,12 @@ const RiskCalculator: React.FC<Props> = ({
                         </button>
                 </div>
             </div>
+
+            {!signalIsFresh && (
+                <div role="status" dir="rtl" className="mb-3 rounded-lg border border-amber-500/30 bg-amber-500/5 p-3 text-[11px] leading-relaxed text-amber-200">
+                    محاسبه بر اساس سطوح سیگنال موجود انجام شده است، اما دادهٔ نمودار تازه نیست. پیش از هر تصمیم، قیمت و سطوح را دوباره بررسی کنید.
+                </div>
+            )}
 
             <div className="flex-1 overflow-y-auto hide-scrollbar space-y-4">
                     {activeTab === 'SIMPLE' ? (

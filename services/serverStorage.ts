@@ -4,6 +4,8 @@ import {
     TelegramConfig,
     StrategyConfig,
     ChartSettings,
+    StrategyType,
+    TimeFrame,
     InternalLearningState,
     StoredForecast,
     StoredForecastRecord
@@ -41,7 +43,24 @@ export interface UIState {
     activeTabs: string[];
     autoSignalEnabled: boolean;
     alertsEnabled: boolean;
+    strategy?: StrategyType;
+    timeFrame?: TimeFrame;
     dashboardVisibility?: DashboardVisibility;
+}
+
+export interface BackgroundMonitorStatus {
+    marketStatus: 'waiting' | 'live' | 'unavailable';
+    marketProvider: string | null;
+    marketUpdatedAt: number | null;
+    scanStatus: 'waiting' | 'running' | 'complete' | 'error';
+    lastScanAt: number | null;
+    lastError: string | null;
+    candidates: Array<{
+        symbol: string;
+        score: number;
+        type: 'Buy' | 'Sell';
+        reason: string;
+    }>;
 }
 
 interface StorageResponse<T> {
@@ -60,6 +79,11 @@ const putStorage = async (key: string, value: unknown) => {
         headers: { 'X-HTTP-Method-Override': 'PUT' },
         body: JSON.stringify({ value })
     });
+};
+
+export const loadBackgroundMonitorStatus = async (): Promise<BackgroundMonitorStatus | null> => {
+    const response = await requestLocalApi<StorageResponse<BackgroundMonitorStatus>>('/api/monitor/status');
+    return response.data;
 };
 
 export const loadAllSettings = async (): Promise<{ config: UserConfigState | null, ui: UIState | null }> => {

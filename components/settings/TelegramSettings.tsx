@@ -11,6 +11,7 @@ interface Props {
 }
 
 const TelegramSettings: React.FC<Props> = ({ config, setConfig, testing, handleTestTelegram }) => {
+    const priceAlertsEnabled = config.priceAlertsEnabled === true;
     return (
         <div className="space-y-4 animate-fade-in">
             <div className="bg-yellow-500/10 border border-yellow-500/20 rounded p-3 text-xs text-yellow-200">
@@ -49,6 +50,46 @@ const TelegramSettings: React.FC<Props> = ({ config, setConfig, testing, handleT
                     className={`w-full bg-gray-800 border rounded p-2 text-sm text-white transition-all dir-ltr text-left font-mono h-10 outline-none focus:ring-1 focus:ring-blue-500 ${config.isVerified ? 'border-green-500/50' : 'border-gray-700 hover:border-blue-500'}`}
                     placeholder="@MyChannel OR -10012345678"
                 />
+            </div>
+
+            <div className="rounded-lg border border-gray-700 bg-gray-800/60 p-3">
+                <label className="flex cursor-pointer items-center gap-2 text-sm font-bold text-gray-200">
+                    <input
+                        type="checkbox"
+                        checked={priceAlertsEnabled}
+                        onChange={event => setConfig({
+                            ...config,
+                            priceAlertsEnabled: event.target.checked
+                        })}
+                        className="accent-blue-500"
+                    />
+                    هشدار تغییر قیمت به تلگرام
+                </label>
+                <p className="mt-1 text-[10px] leading-5 text-gray-400">
+                    با عبور تغییر ۲۴ساعته از آستانه، پیام به تلگرام ارسال می‌شود. برای کار در زمان خروج، سرور Node باید روشن بماند؛ ذخیره‌کردن تنظیمات لازم است.
+                </p>
+                {priceAlertsEnabled && (
+                    <label className="mt-3 flex items-center justify-between gap-3 text-xs text-gray-300">
+                        آستانهٔ تغییر ۲۴ساعته (%)
+                        <input
+                            type="number"
+                            min="0.1"
+                            max="100"
+                            step="0.1"
+                            value={config.priceAlertThresholdPercent ?? 5}
+                            onChange={event => {
+                                const value = Number(event.target.value);
+                                setConfig({
+                                    ...config,
+                                    priceAlertThresholdPercent: Number.isFinite(value)
+                                        ? Math.max(0.1, Math.min(100, value))
+                                        : 5
+                                });
+                            }}
+                            className="w-24 rounded border border-gray-600 bg-gray-900 px-2 py-1 text-left font-mono text-white"
+                        />
+                    </label>
+                )}
             </div>
 
             <div className="pt-2 grid grid-cols-2 gap-2">
