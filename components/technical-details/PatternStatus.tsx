@@ -11,7 +11,7 @@ const PatternStatus: React.FC<Props> = ({ detectedPattern, onOpenGuide }) => {
     return (
         <div className="bg-gray-800/50 p-2 rounded border border-gray-700/50 flex justify-between items-center text-xs relative group">
              <button 
-                onClick={(e) => {e.stopPropagation(); onOpenGuide && onOpenGuide('Chart Patterns')}}
+                onClick={(e) => {e.stopPropagation(); onOpenGuide && onOpenGuide('الگوهای کندلی')}}
                 className="absolute right-1 top-1/2 -translate-y-1/2 text-gray-600 hover:text-blue-400 opacity-0 group-hover:opacity-100 transition-opacity"
             >
                 <HelpCircle size={10} />

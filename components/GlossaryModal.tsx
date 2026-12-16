@@ -4,6 +4,7 @@ import { X, Search, BookOpen, GraduationCap } from 'lucide-react';
 import { GLOSSARY_DATA } from '../constants/glossary';
 import { getCandlePatternLabel } from '../services/indicators/patternInfo';
 import CandlestickIllustration from './glossary/CandlestickIllustration';
+import ChartStructureIllustration from './glossary/ChartStructureIllustration';
 
 interface Props {
   isOpen: boolean;
@@ -37,6 +38,8 @@ const GlossaryModal: React.FC<Props> = ({ isOpen, onClose, initialTerm }) => {
       });
   }, [search]);
   const isCandlePatternGuide = search.trim() === 'الگوهای کندلی';
+  const isChartStructureGuide = search.trim() === 'الگوهای ساختاری';
+  const isIllustratedGuide = isCandlePatternGuide || isChartStructureGuide;
 
   if (!isOpen) return null;
 
@@ -81,14 +84,22 @@ const GlossaryModal: React.FC<Props> = ({ isOpen, onClose, initialTerm }) => {
                     </p>
                 </div>
             )}
+            {isChartStructureGuide && (
+                <div className="mb-4 rounded-xl border border-amber-900/50 bg-amber-950/20 p-4">
+                    <h4 className="mb-1 font-bold text-amber-200">نتیجهٔ الگوهای ساختاری</h4>
+                    <p className="text-xs leading-relaxed text-gray-300">
+                        شکل‌ها شماتیک‌اند. گرایش‌های رایج تضمین نیستند؛ شکست را با بسته‌شدن کندل بیرون از مرز الگو بسنجید.
+                    </p>
+                </div>
+            )}
             {filteredData.length > 0 ? (
-                <div className={`grid grid-cols-1 gap-4 ${isCandlePatternGuide ? 'md:grid-cols-2' : ''}`}>
+                <div className={`grid grid-cols-1 gap-4 ${isIllustratedGuide ? 'md:grid-cols-2' : ''}`}>
                     {filteredData.map((item, index) => (
                         <div key={index} className="bg-gray-900 border border-gray-800 rounded-xl p-4 hover:border-gray-600 transition-all group">
                             <div className="flex flex-col md:flex-row md:items-center gap-3 mb-2">
                                 <div className="flex items-center gap-2 min-w-[200px]">
                                     <BookOpen size={16} className="text-blue-500"/>
-                                    <span className="font-black text-lg text-white" dir="rtl">
+                                    <span className="font-black text-lg text-white" dir={item.cat === 'الگوهای ساختاری' ? 'rtl' : 'auto'}>
                                         {item.candlePattern
                                             ? getCandlePatternLabel(item.candlePattern)
                                             : item.term}
@@ -110,11 +121,17 @@ const GlossaryModal: React.FC<Props> = ({ isOpen, onClose, initialTerm }) => {
                                     </a>
                                 )}
                             </div>
-                            <div className={`mt-2 border-t border-gray-800 pt-3 opacity-90 group-hover:opacity-100 ${item.candlePattern ? 'flex flex-col items-center gap-3 sm:flex-row' : ''}`}>
+                            <div className={`mt-2 border-t border-gray-800 pt-3 opacity-90 group-hover:opacity-100 ${item.candlePattern || item.chartPattern ? 'flex flex-col items-center gap-3 sm:flex-row' : ''}`}>
                                 {item.candlePattern && (
                                     <CandlestickIllustration
                                         pattern={item.candlePattern}
                                         label={getCandlePatternLabel(item.candlePattern)}
+                                    />
+                                )}
+                                {item.chartPattern && (
+                                    <ChartStructureIllustration
+                                        pattern={item.chartPattern}
+                                        label={item.term}
                                     />
                                 )}
                                 <p className="text-sm leading-relaxed text-gray-300">

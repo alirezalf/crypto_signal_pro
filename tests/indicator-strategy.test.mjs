@@ -616,12 +616,10 @@ test('indicator dropdown exposes candle pattern cards as a standard overlay togg
 
     assert.match(html, /الگوهای کندلی/);
     assert.match(html, /الگوهای ساختاری/);
-    assert.match(html, /کنج‌ها و پرچم‌ها · جدا از الگوهای کندلی/);
     assert.match(html, /راهنمای Signal Lines/);
-    assert.match(html, /MACD \(۱۲، ۲۶، ۹\)/);
-    assert.match(html, /راهنمای EMA 200/);
-    assert.match(html, /منتظر سیگنال معتبر/);
+    assert.match(html, /راهنمای میانگین نمایی ۲۰۰/);
     assert.equal((html.match(/aria-label="راهنمای /g) ?? []).length, 13);
+    assert.doesNotMatch(html, /text-\[9px\]/);
     assert.match(html, /<button/);
 });
 

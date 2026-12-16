@@ -21,7 +21,6 @@ interface Props {
     chartSettings: ChartSettings;
     onToggleIndicator: (key: keyof ChartSettings) => void;
     onOpenGuide: (term: string) => void;
-    hasValidSignal?: boolean;
 }
 
 interface IndicatorOptionProps {
@@ -79,16 +78,14 @@ const IndicatorSelector: React.FC<Props> = ({
     setShowChartTypes,
     chartSettings,
     onToggleIndicator,
-    onOpenGuide,
-    hasValidSignal = false
+    onOpenGuide
 }) => {
     const dropdownStyle = { backgroundColor: '#111827', borderColor: '#374151', color: 'white' };
     const renderOption = (
         setting: keyof ChartSettings,
         label: string,
         glossaryTerm: string,
-        icon: React.ReactNode,
-        detail?: React.ReactNode
+        icon: React.ReactNode
     ) => (
         <IndicatorOption
             key={setting}
@@ -100,10 +97,7 @@ const IndicatorSelector: React.FC<Props> = ({
             onOpenGuide={onOpenGuide}
         >
             {icon}
-            <span className="min-w-0">
-                <span className="block">{label}</span>
-                {detail && <span className="block text-[9px] text-gray-500">{detail}</span>}
-            </span>
+            <span className="min-w-0">{label}</span>
         </IndicatorOption>
     );
 
@@ -144,31 +138,29 @@ const IndicatorSelector: React.FC<Props> = ({
                         'showChartPatterns2',
                         'الگوهای ساختاری',
                         'الگوهای ساختاری',
-                        <Search size={14} className="shrink-0 text-amber-400"/>,
-                        'کنج‌ها و پرچم‌ها · جدا از الگوهای کندلی'
+                        <Search size={14} className="shrink-0 text-amber-400"/>
                     )}
                     {renderOption(
                         'showTradeLines',
                         'خطوط معامله',
                         'Signal Lines',
-                        <Target size={14} className="shrink-0 text-cyan-400"/>,
-                        hasValidSignal ? 'ورود · حد ضرر · هدف سوم' : 'منتظر سیگنال معتبر'
+                        <Target size={14} className="shrink-0 text-cyan-400"/>
                     )}
                     {renderOption(
                         'showVolume',
-                        'میله‌های حجم',
+                        'حجم',
                         'Volume Bars',
                         <BarChart2 size={14} className="shrink-0 text-purple-400"/>
                     )}
                     {renderOption(
                         'showIchimoku',
-                        'ابر ایچیموکو',
+                        'ایچیموکو',
                         'Ichimoku Cloud',
                         <Cloud size={14} className="shrink-0 text-blue-400"/>
                     )}
                     {renderOption(
                         'showBollinger',
-                        'باندهای بولینگر',
+                        'بولینگر',
                         'Bollinger Bands',
                         <Activity size={14} className="shrink-0 text-orange-400"/>
                     )}
@@ -180,10 +172,9 @@ const IndicatorSelector: React.FC<Props> = ({
                     )}
                     {renderOption(
                         'showMACD',
-                        'MACD (۱۲، ۲۶، ۹)',
                         'MACD',
-                        <Activity size={14} className="shrink-0 text-blue-400"/>,
-                        'خط MACD · خط سیگنال · میلهٔ واگرایی'
+                        'MACD',
+                        <Activity size={14} className="shrink-0 text-blue-400"/>
                     )}
 
                     <div className="mx-2 my-1 h-px bg-gray-700"/>
@@ -192,25 +183,25 @@ const IndicatorSelector: React.FC<Props> = ({
                     </div>
                     {renderOption(
                         'showMA20',
-                        'میانگین ۲۰ (MA 20)',
+                        'میانگین ۲۰',
                         'MA 20',
                         <TrendingUp size={14} className="shrink-0 text-yellow-400"/>
                     )}
                     {renderOption(
                         'showMA50',
-                        'میانگین ۵۰ (MA 50)',
+                        'میانگین ۵۰',
                         'MA 50',
                         <TrendingUp size={14} className="shrink-0 text-orange-500"/>
                     )}
                     {renderOption(
                         'showMA100',
-                        'میانگین ۱۰۰ (MA 100)',
+                        'میانگین ۱۰۰',
                         'MA 100',
                         <TrendingUp size={14} className="shrink-0 text-white"/>
                     )}
                     {renderOption(
                         'showEMA200',
-                        'میانگین نمایی ۲۰۰ (EMA 200)',
+                        'میانگین نمایی ۲۰۰',
                         'EMA 200',
                         <TrendingUp size={14} className="shrink-0 text-sky-400"/>
                     )}

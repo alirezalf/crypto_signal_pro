@@ -29,7 +29,6 @@ interface Props {
   chartSettings: ChartSettings;
   onToggleIndicator: (key: keyof ChartSettings) => void;
   onOpenGuide: (term: string) => void;
-  hasValidSignal?: boolean;
   hoverData?: HoverData | null;
   chartToolbar?: React.ReactNode;
 }
@@ -37,7 +36,7 @@ interface Props {
 const ChartHeader: React.FC<Props> = ({ 
   symbol, viewMode, onChangeViewMode, timeFrame, setTimeFrame, onSettings,
   currentPrice, open, high, low, onCompare, isComparing,
-  chartType, setChartType, chartSettings, onToggleIndicator, onOpenGuide, hasValidSignal,
+  chartType, setChartType, chartSettings, onToggleIndicator, onOpenGuide,
   hoverData, chartToolbar
 }) => {
   const [showIndicators, setShowIndicators] = useState(false);
@@ -123,7 +122,6 @@ const ChartHeader: React.FC<Props> = ({
             chartSettings={chartSettings}
             onToggleIndicator={onToggleIndicator}
             onOpenGuide={onOpenGuide}
-            hasValidSignal={hasValidSignal}
           />
         </div>
 

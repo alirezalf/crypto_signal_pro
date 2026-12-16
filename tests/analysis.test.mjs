@@ -1332,7 +1332,7 @@ test('glossary covers every market-table and guide-triggered metric without dupl
         'Fear & Greed Index', 'VIX', 'Session Performance', 'Active Trades', 'Win Rate',
         'Targets Hit', 'Stopped Out', 'Funding Rate', 'Liq. Heatmap', 'Large Price Move',
         'Gas (Gwei)', 'Technical Sentiment Estimate', 'Upcoming Events', '30D Correlation',
-        'AI Fund. Score', 'Supp/Res', 'Chart Patterns', 'SuperTrend', 'Analysis Reasons',
+        'AI Fund. Score', 'Supp/Res', 'الگوهای ساختاری', 'SuperTrend', 'Analysis Reasons',
         'MACD', 'Ichimoku Cloud', 'Bollinger Bands', 'MA 20', 'MA 50', 'MA 100',
         'EMA 200', 'Volume Bars', 'Auto Fibonacci', 'Signal Lines', 'الگوهای ساختاری'
     ];
@@ -1357,6 +1357,23 @@ test('candle-pattern guide shows a Persian result and a drawn example for every 
     assert.match(html, /شمای شماتیک الگوی چکش/);
     assert.match(html, /دوجی سنجاقک/);
     assert.equal((html.match(/role="img"/g) ?? []).length, 17);
+});
+
+test('structural-pattern guide explains and illustrates wedges and flags individually', () => {
+    const html = renderToStaticMarkup(createElement(GlossaryModal, {
+        isOpen: true,
+        onClose: () => {},
+        initialTerm: 'الگوهای ساختاری'
+    }));
+    const patternEntries = GLOSSARY_DATA.filter(entry => entry.chartPattern);
+
+    assert.equal(patternEntries.length, 4);
+    assert.match(html, /نتیجهٔ الگوهای ساختاری/);
+    assert.match(html, /کنج صعودی/);
+    assert.match(html, /کنج نزولی/);
+    assert.match(html, /پرچم صعودی/);
+    assert.match(html, /پرچم نزولی/);
+    assert.equal((html.match(/شمای شماتیک الگوی ساختاری/g) ?? []).length, 4);
 });
 
 test('Fear and Greed and VIX cards have help links and no fabricated fallback values', () => {
