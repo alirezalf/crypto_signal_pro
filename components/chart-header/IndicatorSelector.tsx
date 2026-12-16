@@ -32,20 +32,20 @@ const IndicatorSelector: React.FC<Props> = ({
                     <div className="text-[10px] text-gray-400 font-bold px-3 py-1.5 uppercase tracking-wider border-b border-gray-700 mb-1">Overlays</div>
                     
                     <button onClick={(e) => { e.stopPropagation(); onToggleIndicator('showPatterns'); }} className="flex items-center justify-between text-xs px-3 py-2 hover:bg-gray-700 rounded transition-colors">
-                        <span className="flex items-center gap-2"><Search size={14} className="text-pink-400"/> Candle Patterns</span>
+                        <span className="flex items-center gap-2"><Search size={14} className="text-pink-400"/> الگوهای کندلی</span>
                         {chartSettings.showPatterns ? <Eye size={14} className="text-blue-400"/> : <EyeOff size={14} className="text-gray-500"/>}
                     </button>
 
                     <button
                         onClick={(e) => { e.stopPropagation(); onToggleIndicator('showChartPatterns2'); }}
                         className="flex items-center justify-between rounded px-3 py-2 text-xs transition-colors hover:bg-gray-700"
-                        title="نمایش کنج‌ها و پرچم‌های نموداری بدون تغییر داده‌های کندل"
+                        title="نمایش الگوهای ساختاری کنج و پرچم؛ جدا از الگوهای کندلی"
                     >
                         <span className="flex items-center gap-2">
                             <Search size={14} className="text-amber-400"/>
                             <span>
-                                Candle Pattern 2
-                                <span className="block text-[9px] text-gray-500">الگوهای نموداری: کنج و پرچم</span>
+                                الگوهای ساختاری
+                                <span className="block text-[9px] text-gray-500">کنج‌ها و پرچم‌ها · مستقل از الگوهای کندلی</span>
                             </span>
                         </span>
                         {chartSettings.showChartPatterns2

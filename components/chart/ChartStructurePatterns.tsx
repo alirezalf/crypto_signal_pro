@@ -21,13 +21,13 @@ const patternLabels: Record<ChartPatternName, string> = {
 };
 
 const directionLabels = {
-    Bullish: 'سوگیری صعودی',
-    Bearish: 'سوگیری نزولی'
+    Bullish: 'گرایش صعودی',
+    Bearish: 'گرایش نزولی'
 } as const;
 
 const statusLabels = {
     forming: 'در حال شکل‌گیری',
-    confirmed: 'شکست تأییدشده'
+    confirmed: 'شکست کندلی تأییدشده'
 } as const;
 
 interface PatternMarkerProps {
@@ -46,7 +46,7 @@ export const ChartStructureMarker: React.FC<PatternMarkerProps> = ({ cx, cy, pay
 
     return (
         <g transform={`translate(${cx},${cy})`} pointerEvents="none">
-            <title>{`${details}. شکست الگو تضمین ادامهٔ جهت نیست.`}</title>
+            <title>{`${details}. تأیید شکست ادامهٔ حرکت را تضمین نمی‌کند.`}</title>
             <circle cx="0" cy="0" r="3" fill={color} />
             <rect
                 x="6"

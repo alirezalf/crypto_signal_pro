@@ -10,15 +10,25 @@ export const detectPatterns = (candles: Candle[]): Candle[] => {
     if (results.length < 3) return results;
 
     const trendBefore = (index: number): 'Bullish' | 'Bearish' | 'Neutral' => {
-        const start = Math.max(0, index - 5);
-        const firstClose = results[start]?.close;
-        const previousClose = results[index - 1]?.close;
-        if (!Number.isFinite(firstClose) || !Number.isFinite(previousClose) || firstClose <= 0) {
+        const history = results.slice(Math.max(0, index - 5), index);
+        if (history.length < 4 || history.some(candle => !isValidPatternCandle(candle))) {
             return 'Neutral';
         }
-        const change = (previousClose - firstClose) / firstClose;
-        if (change >= 0.01) return 'Bullish';
-        if (change <= -0.01) return 'Bearish';
+        const first = history[0];
+        const last = history.at(-1);
+        if (!first || !last) return 'Neutral';
+        const ranges = history.map(candle => candle.high - candle.low).sort((a, b) => a - b);
+        const medianRange = ranges[Math.floor(ranges.length / 2)];
+        const change = last.close - first.close;
+        const risingBars = history.slice(1).filter((candle, offset) =>
+            candle.close > (history[offset]?.close ?? candle.close)
+        ).length;
+        const fallingBars = history.slice(1).filter((candle, offset) =>
+            candle.close < (history[offset]?.close ?? candle.close)
+        ).length;
+        const requiredMoves = Math.ceil((history.length - 1) * 0.6);
+        if (change >= medianRange * 1.25 && risingBars >= requiredMoves) return 'Bullish';
+        if (change <= -medianRange * 1.25 && fallingBars >= requiredMoves) return 'Bearish';
         return 'Neutral';
     };
 
@@ -26,8 +36,10 @@ export const detectPatterns = (candles: Candle[]): Candle[] => {
         const curr = results[i];
         const prev = results[i-1];
         const first = results[i-2];
-        
-        if (!curr || !prev || !first) continue;
+        if (!curr || !prev || !first ||
+            !isValidPatternCandle(curr) ||
+            !isValidPatternCandle(prev) ||
+            !isValidPatternCandle(first)) continue;
 
         const open = curr.open;
         const close = curr.close;
@@ -40,18 +52,19 @@ export const detectPatterns = (candles: Candle[]): Candle[] => {
         const lowerWick = Math.min(close, open) - low;
         const isGreen = close > open;
         const isRed = close < open;
-
         // Previous candle stats
         const prevBodySize = Math.abs(prev.close - prev.open);
-        const firstBodySize = Math.abs(first.close - first.open);
-        const firstRange = first.high - first.low;
         const prevRange = prev.high - prev.low;
         const prevGreen = prev.close > prev.open;
         const prevRed = prev.close < prev.open;
+        const beforeTrend = trendBefore(i);
+        const beforePreviousTrend = trendBefore(i - 1);
+        const sequenceTrend = trendBefore(i - 2);
+        const firstBodySize = Math.abs(first.close - first.open);
+        const firstRange = first.high - first.low;
         const firstRed = first.close < first.open;
         const firstGreen = first.close > first.open;
-        const beforeTrend = trendBefore(i);
-        const isSmallStar = prevBodySize > 0 &&
+        const isSmallStar = firstBodySize > 0 &&
             prevBodySize <= firstBodySize * 0.5 &&
             prevRange > 0 &&
             prevBodySize <= prevRange * 0.3;
@@ -60,6 +73,7 @@ export const detectPatterns = (candles: Candle[]): Candle[] => {
         let direction: Candle['patternDirection'] = undefined;
 
         const threeBullish =
+            sequenceTrend === 'Bearish' &&
             first.close > first.open &&
             prev.close > prev.open &&
             curr.close > curr.open &&
@@ -73,6 +87,7 @@ export const detectPatterns = (candles: Candle[]): Candle[] => {
             prevBodySize >= prevRange * 0.45 &&
             bodySize >= totalRange * 0.45;
         const threeBearish =
+            sequenceTrend === 'Bullish' &&
             first.close < first.open &&
             prev.close < prev.open &&
             curr.close < curr.open &&
@@ -92,78 +107,89 @@ export const detectPatterns = (candles: Candle[]): Candle[] => {
         } else if (threeBearish) {
             pattern = 'Three Black Crows';
             direction = 'Bearish';
-        } else if (firstRed && firstRange > 0 && firstBodySize >= firstRange * 0.5 &&
+        } else if (sequenceTrend === 'Bearish' &&
+            firstRed && firstRange > 0 && firstBodySize >= firstRange * 0.5 &&
             isSmallStar && isGreen && close > (first.open + first.close) / 2) {
             pattern = 'Morning Star';
             direction = 'Bullish';
-        } else if (firstGreen && firstRange > 0 && firstBodySize >= firstRange * 0.5 &&
+        } else if (sequenceTrend === 'Bullish' &&
+            firstGreen && firstRange > 0 && firstBodySize >= firstRange * 0.5 &&
             isSmallStar && isRed && close < (first.open + first.close) / 2) {
             pattern = 'Evening Star';
             direction = 'Bearish';
         }
 
-        // Doji: body is very small relative to its full range.
-        else if (totalRange > 0 && bodySize <= totalRange * 0.1) {
-            pattern = 'Doji';
-            direction = 'Neutral';
-        }
-
-        // 2. HAMMER (Bullish Reversal)
-        // Small body at top, long lower wick (>2x body), little/no upper wick
-        // Must happen after a red candle (simplistic trend check)
-        else if (isGreen && prevRed && close > prev.open && open <= prev.close) {
+        else if (beforePreviousTrend === 'Bearish' && isGreen && prevRed &&
+            prevBodySize > 0 && close > prev.open && open <= prev.close) {
             pattern = 'Bullish Engulfing';
             direction = 'Bullish';
         }
-        else if (isRed && prevGreen && close < prev.open && open >= prev.close) {
+        else if (beforePreviousTrend === 'Bullish' && isRed && prevGreen &&
+            prevBodySize > 0 && close < prev.open && open >= prev.close) {
             pattern = 'Bearish Engulfing';
             direction = 'Bearish';
         } else if (
-            prevRed && isGreen && prevRange > 0 &&
+            beforePreviousTrend === 'Bearish' && prevRed && isGreen && prevRange > 0 &&
             prevBodySize >= prevRange * 0.45 &&
-            open <= prev.close * 1.005 &&
+            open <= prev.close + prevRange * 0.1 &&
             close > (prev.open + prev.close) / 2 &&
             close < prev.open
         ) {
             pattern = 'Piercing Line';
             direction = 'Bullish';
         } else if (
-            prevGreen && isRed && prevRange > 0 &&
+            beforePreviousTrend === 'Bullish' && prevGreen && isRed && prevRange > 0 &&
             prevBodySize >= prevRange * 0.45 &&
-            open >= prev.close * 0.995 &&
+            open >= prev.close - prevRange * 0.1 &&
             close < (prev.open + prev.close) / 2 &&
             close > prev.open
         ) {
             pattern = 'Dark Cloud Cover';
             direction = 'Bearish';
+        } else if (totalRange > 0 && bodySize <= totalRange * 0.1 &&
+            lowerWick >= totalRange * 0.6 && upperWick <= totalRange * 0.1) {
+            pattern = 'Dragonfly Doji';
+            direction = beforeTrend === 'Bearish' ? 'Bullish' : 'Neutral';
+        } else if (totalRange > 0 && bodySize <= totalRange * 0.1 &&
+            upperWick >= totalRange * 0.6 && lowerWick <= totalRange * 0.1) {
+            pattern = 'Gravestone Doji';
+            direction = beforeTrend === 'Bullish' ? 'Bearish' : 'Neutral';
+        } else if (totalRange > 0 && bodySize <= totalRange * 0.1 &&
+            upperWick >= totalRange * 0.3 && lowerWick >= totalRange * 0.3) {
+            pattern = 'Long-legged Doji';
+            direction = 'Neutral';
+        } else if (totalRange > 0 && bodySize <= totalRange * 0.1) {
+            pattern = 'Doji';
+            direction = 'Neutral';
         } else if (
             bodySize > 0 && lowerWick >= bodySize * 2 &&
-            upperWick <= bodySize * 0.4 && isGreen &&
-            beforeTrend === 'Bearish'
+            upperWick <= bodySize && beforeTrend === 'Bearish'
         ) {
             pattern = 'Hammer';
             direction = 'Bullish';
         } else if (
             bodySize > 0 && lowerWick >= bodySize * 2 &&
-            upperWick <= bodySize * 0.4 && isRed &&
-            beforeTrend === 'Bullish'
+            upperWick <= bodySize && beforeTrend === 'Bullish'
         ) {
             pattern = 'Hanging Man';
             direction = 'Bearish';
         } else if (
             bodySize > 0 && upperWick >= bodySize * 2 &&
-            lowerWick <= bodySize * 0.4 && isGreen &&
-            beforeTrend === 'Bearish'
+            lowerWick <= bodySize && beforeTrend === 'Bearish'
         ) {
             pattern = 'Inverted Hammer';
             direction = 'Bullish';
         } else if (
             bodySize > 0 && upperWick >= bodySize * 2 &&
-            lowerWick <= bodySize * 0.4 && isRed &&
-            beforeTrend === 'Bullish'
+            lowerWick <= bodySize && beforeTrend === 'Bullish'
         ) {
             pattern = 'Shooting Star';
             direction = 'Bearish';
+        } else if (totalRange > 0 && bodySize > totalRange * 0.1 &&
+            bodySize <= totalRange * 0.3 &&
+            upperWick >= totalRange * 0.2 && lowerWick >= totalRange * 0.2) {
+            pattern = 'Spinning Top';
+            direction = 'Neutral';
         }
 
         results[i] = { 
@@ -174,6 +200,15 @@ export const detectPatterns = (candles: Candle[]): Candle[] => {
     }
     return results;
 };
+
+const isValidPatternCandle = (candle: Candle): boolean =>
+    !candle.dataQuality &&
+    !candle.isPrediction &&
+    [candle.open, candle.high, candle.low, candle.close].every(value =>
+        Number.isFinite(value) && value > 0
+    ) &&
+    candle.high >= Math.max(candle.open, candle.close) &&
+    candle.low <= Math.min(candle.open, candle.close);
 
 // ... (Other functions like calculateHeikinAshi, calculatePivots etc. remain unchanged but exported)
 export const calculateHeikinAshi = (candles: Candle[]): Candle[] => {

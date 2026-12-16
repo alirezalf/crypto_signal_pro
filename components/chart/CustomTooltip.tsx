@@ -1,5 +1,6 @@
 
 import React from 'react';
+import { getCandlePatternLabel } from '../../services/indicators/patternInfo';
 
 export const CustomTooltip = ({ active, payload, label, settings }: any) => {
     if (active && payload && payload.length) {
@@ -27,7 +28,7 @@ export const CustomTooltip = ({ active, payload, label, settings }: any) => {
                     {Number.isFinite(d.volume) && <div className="text-gray-500 col-span-2">Vol: <span className="text-yellow-400">{d.volume.toFixed(2)}</span></div>}
                     {settings?.showPatterns && d.candlePattern && (
                         <div className="text-pink-300 col-span-2" dir="rtl">
-                            الگو: {d.candlePattern} — {d.patternDirection === 'Bullish'
+                            الگو: {getCandlePatternLabel(d.candlePattern)} — {d.patternDirection === 'Bullish'
                                 ? 'صعودی'
                                 : d.patternDirection === 'Bearish' ? 'نزولی' : 'خنثی'}
                         </div>

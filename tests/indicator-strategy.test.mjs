@@ -213,19 +213,35 @@ test('VWAP resets each UTC day and Heikin-Ashi initializes from the first candle
 });
 
 test('three-candle star patterns require a confirmed reversal close', () => {
-    const morning = [
-        { open: 110, close: 100, high: 111, low: 99 },
-        { open: 99.5, close: 100, high: 101, low: 99 },
-        { open: 100, close: 107, high: 108, low: 99.5 }
-    ].map((values, index) => ({ ...createCandles([100])[0], ...values, timestamp: index }));
-    const evening = [
-        { open: 100, close: 110, high: 111, low: 99 },
-        { open: 110, close: 109.5, high: 111, low: 109 },
-        { open: 109.5, close: 103, high: 110, low: 102 }
-    ].map((values, index) => ({ ...createCandles([100])[0], ...values, timestamp: index }));
+    const make = values => values.map((candle, index) => ({
+        ...createCandles([candle.close])[0],
+        ...candle,
+        timestamp: index
+    }));
+    const morning = make([
+        { open: 110.5, close: 110, high: 111, low: 109.5 },
+        { open: 108.5, close: 108, high: 109, low: 107.5 },
+        { open: 106.5, close: 106, high: 107, low: 105.5 },
+        { open: 104.5, close: 104, high: 105, low: 103.5 },
+        { open: 102.5, close: 102, high: 103, low: 101.5 },
+        { open: 105, close: 95, high: 106, low: 94 },
+        { open: 95.2, close: 95.4, high: 96, low: 94.8 },
+        { open: 95.5, close: 102, high: 103, low: 95 }
+    ]);
+    const evening = make([
+        { open: 89.5, close: 90, high: 90.5, low: 89 },
+        { open: 91.5, close: 92, high: 92.5, low: 91 },
+        { open: 93.5, close: 94, high: 94.5, low: 93 },
+        { open: 95.5, close: 96, high: 96.5, low: 95 },
+        { open: 97.5, close: 98, high: 98.5, low: 97 },
+        { open: 95, close: 105, high: 106, low: 94 },
+        { open: 104.8, close: 104.6, high: 105.2, low: 104 },
+        { open: 104.5, close: 98, high: 105, low: 97 }
+    ]);
 
     assert.equal(indicators.detectPatterns(morning).at(-1).candlePattern, 'Morning Star');
     assert.equal(indicators.detectPatterns(evening).at(-1).candlePattern, 'Evening Star');
+    assert.equal(indicators.detectPatterns(morning.slice(-3)).at(-1).candlePattern, null);
 });
 
 test('expanded candle patterns distinguish piercing lines, hanging men and three-soldier continuations', () => {
@@ -235,9 +251,22 @@ test('expanded candle patterns distinguish piercing lines, hanging men and three
         timestamp: index
     }));
     const piercing = make([
-        { open: 102, close: 103, high: 104, low: 101 },
-        { open: 110, close: 100, high: 111, low: 99 },
+        { open: 110.5, close: 110, high: 111, low: 109.5 },
+        { open: 108.5, close: 108, high: 109, low: 107.5 },
+        { open: 106.5, close: 106, high: 107, low: 105.5 },
+        { open: 104.5, close: 104, high: 105, low: 103.5 },
+        { open: 102.5, close: 102, high: 103, low: 101.5 },
+        { open: 111, close: 100, high: 112, low: 99 },
         { open: 99, close: 106, high: 107, low: 98 }
+    ]);
+    const darkCloud = make([
+        { open: 99.5, close: 100, high: 100.5, low: 99 },
+        { open: 101.5, close: 102, high: 102.5, low: 101 },
+        { open: 103.5, close: 104, high: 104.5, low: 103 },
+        { open: 105.5, close: 106, high: 106.5, low: 105 },
+        { open: 107.5, close: 108, high: 108.5, low: 107 },
+        { open: 100, close: 110, high: 111, low: 99 },
+        { open: 111, close: 104, high: 112, low: 103 }
     ]);
     const hangingMan = make([
         { open: 100, close: 101, high: 101.5, low: 99.5 },
@@ -247,6 +276,11 @@ test('expanded candle patterns distinguish piercing lines, hanging men and three
         { open: 104, close: 103.7, high: 104.1, low: 101.8 }
     ]);
     const soldiers = make([
+        { open: 114, close: 113, high: 114.5, low: 112.5 },
+        { open: 113, close: 112, high: 113.5, low: 111.5 },
+        { open: 112, close: 111, high: 112.5, low: 110.5 },
+        { open: 111, close: 110, high: 111.5, low: 109.5 },
+        { open: 110, close: 109, high: 110.5, low: 108.5 },
         { open: 110, close: 109, high: 110.5, low: 108.5 },
         { open: 109, close: 108, high: 109.5, low: 107.5 },
         { open: 108, close: 107, high: 108.5, low: 106.5 },
@@ -254,10 +288,98 @@ test('expanded candle patterns distinguish piercing lines, hanging men and three
         { open: 108.5, close: 110.5, high: 110.7, low: 108.3 },
         { open: 110.2, close: 112.2, high: 112.4, low: 110 }
     ]);
+    const crows = make([
+        { open: 99.5, close: 100, high: 100.5, low: 99 },
+        { open: 101.5, close: 102, high: 102.5, low: 101 },
+        { open: 103.5, close: 104, high: 104.5, low: 103 },
+        { open: 105.5, close: 106, high: 106.5, low: 105 },
+        { open: 107.5, close: 108, high: 108.5, low: 107 },
+        { open: 110, close: 109, high: 110.5, low: 108.5 },
+        { open: 109.5, close: 108, high: 110, low: 107.5 },
+        { open: 108.5, close: 107, high: 109, low: 106.5 }
+    ]);
 
     assert.equal(indicators.detectPatterns(piercing).at(-1).candlePattern, 'Piercing Line');
+    assert.equal(indicators.detectPatterns(darkCloud).at(-1).candlePattern, 'Dark Cloud Cover');
     assert.equal(indicators.detectPatterns(hangingMan).at(-1).candlePattern, 'Hanging Man');
     assert.equal(indicators.detectPatterns(soldiers).at(-1).candlePattern, 'Three White Soldiers');
+    assert.equal(indicators.detectPatterns(crows).at(-1).candlePattern, 'Three Black Crows');
+});
+
+test('engulfing patterns require a prior trend and full real-body engulfment', () => {
+    const make = values => values.map((candle, index) => ({
+        ...createCandles([candle.close])[0],
+        ...candle,
+        timestamp: index
+    }));
+    const downtrend = [
+        { open: 110.5, close: 110, high: 111, low: 109.5 },
+        { open: 108.5, close: 108, high: 109, low: 107.5 },
+        { open: 106.5, close: 106, high: 107, low: 105.5 },
+        { open: 104.5, close: 104, high: 105, low: 103.5 },
+        { open: 102.5, close: 102, high: 103, low: 101.5 }
+    ];
+    const uptrend = downtrend.map(candle => ({
+        open: 220 - candle.open,
+        close: 220 - candle.close,
+        high: 220 - candle.low,
+        low: 220 - candle.high
+    }));
+    const bullish = make([
+        ...downtrend,
+        { open: 110, close: 100, high: 111, low: 99 },
+        { open: 99, close: 112, high: 113, low: 98 }
+    ]);
+    const bearish = make([
+        ...uptrend,
+        { open: 100, close: 110, high: 111, low: 99 },
+        { open: 111, close: 98, high: 112, low: 97 }
+    ]);
+
+    assert.equal(indicators.detectPatterns(bullish).at(-1).candlePattern, 'Bullish Engulfing');
+    assert.equal(indicators.detectPatterns(bearish).at(-1).candlePattern, 'Bearish Engulfing');
+    assert.equal(indicators.detectPatterns(bullish.slice(-3)).at(-1).candlePattern, null);
+});
+
+test('doji subtypes and spinning tops are classified by wick and body proportions', () => {
+    const make = last => indicators.detectPatterns([
+        makePatternCandle(0, 100, 101, 102, 99),
+        makePatternCandle(1, 101, 102, 103, 100),
+        makePatternCandle(2, last.open, last.close, last.high, last.low)
+    ]).at(-1).candlePattern;
+
+    assert.equal(make({ open: 109.9, close: 110, high: 110, low: 100 }), 'Dragonfly Doji');
+    assert.equal(make({ open: 100, close: 100.1, high: 110, low: 100 }), 'Gravestone Doji');
+    assert.equal(make({ open: 104.9, close: 105, high: 110, low: 100 }), 'Long-legged Doji');
+    assert.equal(make({ open: 104, close: 106, high: 110, low: 100 }), 'Spinning Top');
+});
+
+test('single-candle reversal shapes require a prior trend, not candle color alone', () => {
+    const downtrend = [
+        { open: 110.5, close: 110, high: 111, low: 109.5 },
+        { open: 108.5, close: 108, high: 109, low: 107.5 },
+        { open: 106.5, close: 106, high: 107, low: 105.5 },
+        { open: 104.5, close: 104, high: 105, low: 103.5 },
+        { open: 104, close: 103.7, high: 104.1, low: 101.8 }
+    ].map((values, index) => ({
+        ...createCandles([values.close])[0],
+        ...values,
+        timestamp: index
+    }));
+    const noTrend = [
+        ...Array.from({ length: 4 }, (_, index) => ({
+            ...createCandles([100])[0],
+            open: 100,
+            close: 100,
+            high: 101,
+            low: 99,
+            timestamp: index
+        })),
+        { ...downtrend.at(-1), timestamp: 4 }
+    ];
+
+    assert.equal(indicators.detectPatterns(downtrend).at(-1).candlePattern, 'Hammer');
+    assert.equal(indicators.detectPatterns(noTrend).at(-1).candlePattern, null);
 });
 
 test('pivot, Fibonacci and order-block modules use confirmed prior candles', () => {
@@ -434,6 +556,8 @@ test('analysis evidence is counted by signal alignment, opposition, warnings, an
     const alignedBearish = analyzeReasonType('Bearish Engulfing', SignalType.SELL);
     const warning = analyzeReasonType('Caution: No Strong Candle Pattern yet', SignalType.BUY);
     const neutral = analyzeReasonType('Doji (Indecision)', SignalType.BUY);
+    const neutralDragonfly = analyzeReasonType('Dragonfly Doji (Indecision)', SignalType.BUY);
+    const contextualDragonfly = analyzeReasonType('Dragonfly Doji at Support', SignalType.BUY);
     const neutralSignal = analyzeReasonType('Bullish Engulfing', SignalType.NEUTRAL);
     const bearishTrendAgainstBuy = analyzeReasonType(
         'Strong Bearish Trend Confirmed (ADX: 32)',
@@ -444,6 +568,8 @@ test('analysis evidence is counted by signal alignment, opposition, warnings, an
     assert.equal(alignedBearish.category, 'confirmation');
     assert.equal(warning.category, 'warning');
     assert.equal(neutral.category, 'info');
+    assert.equal(neutralDragonfly.category, 'info');
+    assert.equal(contextualDragonfly.category, 'confirmation');
     assert.equal(neutralSignal.category, 'info');
     assert.equal(bearishTrendAgainstBuy.category, 'opposition');
     assert.match(bearishTrendAgainstBuy.fa, /ADX: 32/);
@@ -487,8 +613,9 @@ test('indicator dropdown exposes candle pattern cards as a standard overlay togg
         onToggleIndicator: () => {}
     }));
 
-    assert.match(html, /Candle Patterns/);
-    assert.match(html, /Candle Pattern 2/);
+    assert.match(html, /الگوهای کندلی/);
+    assert.match(html, /الگوهای ساختاری/);
+    assert.match(html, /کنج‌ها و پرچم‌ها · مستقل از الگوهای کندلی/);
     assert.match(html, /Signal Lines/);
     assert.match(html, /MACD \(12, 26, 9\)/);
     assert.match(html, /EMA 200/);
@@ -510,8 +637,9 @@ test('candle pattern markers remain non-interactive so chart hover and zoom work
         }
     }));
 
-    assert.match(html, /پوشا/);
-    assert.match(html, /Bullish Engulfing/);
+    assert.match(html, /پوشای صعودی/);
+    assert.match(html, /بدنهٔ کندل صعودی/);
+    assert.doesNotMatch(html, /Bullish Engulfing/);
     assert.match(html, /pointer-events="none"/);
 });
 
@@ -526,7 +654,9 @@ test('chart overlay maps detected candle patterns to their price and direction',
 
     assert.equal(points.length, 4);
     assert.equal(points[0].name, 'Doji');
+    assert.equal(points[0].label, 'دوجی');
     assert.equal(points[1].name, 'Hammer');
+    assert.equal(points[1].label, 'چکش');
     assert.equal(points[2].name, 'Bearish Engulfing');
     assert.equal(points[3].name, 'Morning Star');
     assert.equal(points[1].price, candles[1].low);
@@ -635,8 +765,8 @@ test('chart structure marker is informative but does not intercept chart interac
     }));
 
     assert.match(html, /کنج صعودی/);
-    assert.match(html, /سوگیری نزولی/);
-    assert.match(html, /شکست تأییدشده/);
+    assert.match(html, /گرایش نزولی/);
+    assert.match(html, /شکست کندلی تأییدشده/);
     assert.match(html, /pointer-events="none"/);
 });
 
@@ -664,7 +794,7 @@ test('candle tooltip keeps OHLC values when a pattern overlay payload is first',
     assert.match(html, /L:/);
     assert.match(html, /103\.00/);
     assert.match(html, /99\.00/);
-    assert.match(html, /Bullish Engulfing — صعودی/);
+    assert.match(html, /پوشای صعودی — صعودی/);
 });
 
 test('hybrid strategy uses learned weights and refuses to score without regime data', () => {

@@ -403,6 +403,8 @@ test('market brief explains available indicator evidence and reports missing MAC
     assert.equal(brief.bias, 'نزولی');
     assert.match(brief.evidence.find(item => item.title === 'MACD').detail, /زیر خط سیگنال/);
     assert.match(brief.evidence.find(item => item.title === 'RSI').detail, /اشباع خرید/);
+    assert.match(brief.evidence.find(item => item.title === 'الگوی کندلی').detail, /پوشای نزولی/);
+    assert.match(brief.evidence.find(item => item.title === 'الگوی کندلی').detail, /به‌تنهایی سیگنال نیست/);
 
     const insufficientWarmup = buildMarketBrief(
         'BTCUSDT',

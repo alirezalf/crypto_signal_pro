@@ -1,4 +1,5 @@
 import { Candle, InternalLearningState, SignalResult, StoredForecast, StrategyType, TimeFrame } from '../types';
+import { getCandlePatternLabel } from './indicators/patternInfo';
 
 export interface MarketBriefEvidence {
     title: string;
@@ -185,7 +186,7 @@ export const buildMarketBrief = (
     if (last?.candlePattern) {
         evidence.push({
             title: 'الگوی کندلی',
-            detail: `در آخرین کندل بسته‌شده الگوی ${last.candlePattern} ثبت شده است؛ برای تأیید، واکنش کندل بعدی و سطح قیمت را بررسی کنید.`,
+            detail: `در آخرین کندل بسته‌شده الگوی ${getCandlePatternLabel(last.candlePattern)} دیده شده است؛ به‌تنهایی سیگنال نیست و واکنش کندل بعدی، سطح قیمت و حجم را هم بررسی کنید.`,
             tone: last.patternDirection === 'Bullish'
                 ? 'bullish'
                 : last.patternDirection === 'Bearish'

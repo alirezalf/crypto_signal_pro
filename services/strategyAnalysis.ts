@@ -113,12 +113,18 @@ export const evaluateStrategy = (
     const bullishCandleConfirmation = [
         'Bullish Engulfing',
         'Hammer',
-        'Morning Star'
+        'Inverted Hammer',
+        'Piercing Line',
+        'Morning Star',
+        'Three White Soldiers'
     ].includes(last.candlePattern ?? '');
     const bearishCandleConfirmation = [
         'Bearish Engulfing',
+        'Hanging Man',
         'Shooting Star',
-        'Evening Star'
+        'Dark Cloud Cover',
+        'Evening Star',
+        'Three Black Crows'
     ].includes(last.candlePattern ?? '');
     if ((score > 50 && !bullishCandleConfirmation) ||
         (score < -50 && !bearishCandleConfirmation)) {
