@@ -202,6 +202,7 @@ const App: React.FC = () => {
                                     isComparing={!!ctrl.chartSettings.compareSymbol}
                                     chartType={ctrl.chartSettings.chartType} setChartType={(t) => ctrl.setChartSettings({...ctrl.chartSettings, chartType: t})}
                                     chartSettings={ctrl.chartSettings} onToggleIndicator={(k) => ctrl.setChartSettings(p => ({...p, [k]: !p[k]}))}
+                                    onOpenGuide={(term) => { ctrl.setGlossaryTerm(term); ctrl.setShowGlossary(true); }}
                                     hasValidSignal={Boolean(
                                         ctrl.activeChartSignal ||
                                         (ctrl.chartData?.signal && isValidTradeSetup(ctrl.chartData.signal))

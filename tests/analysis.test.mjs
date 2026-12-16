@@ -45,6 +45,7 @@ let fetchVixIndex;
 let classifyVix;
 let buildDepthChartData;
 let GLOSSARY_DATA;
+let GlossaryModal;
 let MARKET_TABLE_COLUMNS;
 let mapBinance;
 let mapCoinGecko;
@@ -107,6 +108,7 @@ before(async () => {
     ({ default: AppLayout } = await server.ssrLoadModule('/components/layout/AppLayout.tsx'));
     ({ default: DashboardHeader } = await server.ssrLoadModule('/components/DashboardHeader.tsx'));
     ({ default: StrategyToolbar } = await server.ssrLoadModule('/components/StrategyToolbar.tsx'));
+    ({ default: GlossaryModal } = await server.ssrLoadModule('/components/GlossaryModal.tsx'));
     ({ default: ActiveSignalsTab, getSignalsForListTab } =
         await server.ssrLoadModule('/components/signal-panel/ActiveSignalsTab.tsx'));
     ({
@@ -1330,13 +1332,31 @@ test('glossary covers every market-table and guide-triggered metric without dupl
         'Fear & Greed Index', 'VIX', 'Session Performance', 'Active Trades', 'Win Rate',
         'Targets Hit', 'Stopped Out', 'Funding Rate', 'Liq. Heatmap', 'Large Price Move',
         'Gas (Gwei)', 'Technical Sentiment Estimate', 'Upcoming Events', '30D Correlation',
-        'AI Fund. Score', 'Supp/Res', 'Chart Patterns', 'SuperTrend', 'Analysis Reasons'
+        'AI Fund. Score', 'Supp/Res', 'Chart Patterns', 'SuperTrend', 'Analysis Reasons',
+        'MACD', 'Ichimoku Cloud', 'Bollinger Bands', 'MA 20', 'MA 50', 'MA 100',
+        'EMA 200', 'Volume Bars', 'Auto Fibonacci', 'Signal Lines', 'الگوهای ساختاری'
     ];
 
     assert.equal(new Set(glossaryTerms).size, glossaryTerms.length);
+    assert.ok(GLOSSARY_DATA.some(entry => entry.cat === 'الگوهای کندلی'));
     for (const term of helpTerms) {
         assert.ok(glossaryTerms.includes(term), `Missing glossary entry for: ${term}`);
     }
+});
+
+test('candle-pattern guide shows a Persian result and a drawn example for every pattern', () => {
+    const html = renderToStaticMarkup(createElement(GlossaryModal, {
+        isOpen: true,
+        onClose: () => {},
+        initialTerm: 'الگوهای کندلی'
+    }));
+    const patternEntries = GLOSSARY_DATA.filter(entry => entry.candlePattern);
+
+    assert.equal(patternEntries.length, 17);
+    assert.match(html, /نتیجهٔ الگوهای مختلف/);
+    assert.match(html, /شمای شماتیک الگوی چکش/);
+    assert.match(html, /دوجی سنجاقک/);
+    assert.equal((html.match(/role="img"/g) ?? []).length, 17);
 });
 
 test('Fear and Greed and VIX cards have help links and no fabricated fallback values', () => {

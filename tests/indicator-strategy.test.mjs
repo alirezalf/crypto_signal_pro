@@ -610,16 +610,18 @@ test('indicator dropdown exposes candle pattern cards as a standard overlay togg
         setShowIndicators: () => {},
         setShowChartTypes: () => {},
         chartSettings: {},
-        onToggleIndicator: () => {}
+        onToggleIndicator: () => {},
+        onOpenGuide: () => {}
     }));
 
     assert.match(html, /الگوهای کندلی/);
     assert.match(html, /الگوهای ساختاری/);
-    assert.match(html, /کنج‌ها و پرچم‌ها · مستقل از الگوهای کندلی/);
-    assert.match(html, /Signal Lines/);
-    assert.match(html, /MACD \(12, 26, 9\)/);
-    assert.match(html, /EMA 200/);
+    assert.match(html, /کنج‌ها و پرچم‌ها · جدا از الگوهای کندلی/);
+    assert.match(html, /راهنمای Signal Lines/);
+    assert.match(html, /MACD \(۱۲، ۲۶، ۹\)/);
+    assert.match(html, /راهنمای EMA 200/);
     assert.match(html, /منتظر سیگنال معتبر/);
+    assert.equal((html.match(/aria-label="راهنمای /g) ?? []).length, 13);
     assert.match(html, /<button/);
 });
 

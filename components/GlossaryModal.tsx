@@ -2,6 +2,8 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { X, Search, BookOpen, GraduationCap } from 'lucide-react';
 import { GLOSSARY_DATA } from '../constants/glossary';
+import { getCandlePatternLabel } from '../services/indicators/patternInfo';
+import CandlestickIllustration from './glossary/CandlestickIllustration';
 
 interface Props {
   isOpen: boolean;
@@ -10,7 +12,7 @@ interface Props {
 }
 
 const GlossaryModal: React.FC<Props> = ({ isOpen, onClose, initialTerm }) => {
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = useState(initialTerm ?? '');
   
   useEffect(() => {
       if (isOpen && initialTerm) {
@@ -23,18 +25,18 @@ const GlossaryModal: React.FC<Props> = ({ isOpen, onClose, initialTerm }) => {
   const filteredData = useMemo(() => {
       if (!search) return GLOSSARY_DATA;
       const lowerSearch = search.toLowerCase();
-      // Improved matching: checks beginning of string and partial match
       return GLOSSARY_DATA.filter(item => 
           item.term.toLowerCase().includes(lowerSearch) || 
           item.fa.includes(search) ||
-          item.desc.toLowerCase().includes(lowerSearch)
+          item.desc.toLowerCase().includes(lowerSearch) ||
+          item.cat.toLowerCase() === lowerSearch
       ).sort((a,b) => {
-          // Prioritize exact match
           if (a.term.toLowerCase() === lowerSearch) return -1;
           if (b.term.toLowerCase() === lowerSearch) return 1;
           return 0;
       });
   }, [search]);
+  const isCandlePatternGuide = search.trim() === 'الگوهای کندلی';
 
   if (!isOpen) return null;
 
@@ -71,14 +73,26 @@ const GlossaryModal: React.FC<Props> = ({ isOpen, onClose, initialTerm }) => {
         </div>
 
         <div className="flex-1 overflow-y-auto custom-scrollbar p-4 bg-gray-950">
+            {isCandlePatternGuide && (
+                <div className="mb-4 rounded-xl border border-pink-900/50 bg-pink-950/20 p-4">
+                    <h4 className="mb-1 font-bold text-pink-200">نتیجهٔ الگوهای مختلف</h4>
+                    <p className="text-xs leading-relaxed text-gray-300">
+                        شکل‌ها شماتیک‌اند. الگو فقط یک نشانهٔ احتمالی است؛ روند پیشین، بسته‌شدن کندل، حجم و واکنش قیمت را هم بررسی کنید.
+                    </p>
+                </div>
+            )}
             {filteredData.length > 0 ? (
-                <div className="grid grid-cols-1 gap-4">
+                <div className={`grid grid-cols-1 gap-4 ${isCandlePatternGuide ? 'md:grid-cols-2' : ''}`}>
                     {filteredData.map((item, index) => (
                         <div key={index} className="bg-gray-900 border border-gray-800 rounded-xl p-4 hover:border-gray-600 transition-all group">
                             <div className="flex flex-col md:flex-row md:items-center gap-3 mb-2">
                                 <div className="flex items-center gap-2 min-w-[200px]">
                                     <BookOpen size={16} className="text-blue-500"/>
-                                    <span className="font-black text-lg text-white font-mono" dir="ltr">{item.term}</span>
+                                    <span className="font-black text-lg text-white" dir="rtl">
+                                        {item.candlePattern
+                                            ? getCandlePatternLabel(item.candlePattern)
+                                            : item.term}
+                                    </span>
                                 </div>
                                 <div className="hidden md:block w-px h-4 bg-gray-700"></div>
                                 <span className="text-sm font-bold text-yellow-400">{item.fa}</span>
@@ -96,9 +110,17 @@ const GlossaryModal: React.FC<Props> = ({ isOpen, onClose, initialTerm }) => {
                                     </a>
                                 )}
                             </div>
-                            <p className="text-sm text-gray-300 leading-relaxed border-t border-gray-800 pt-2 mt-2 opacity-90 group-hover:opacity-100">
-                                {item.desc}
-                            </p>
+                            <div className={`mt-2 border-t border-gray-800 pt-3 opacity-90 group-hover:opacity-100 ${item.candlePattern ? 'flex flex-col items-center gap-3 sm:flex-row' : ''}`}>
+                                {item.candlePattern && (
+                                    <CandlestickIllustration
+                                        pattern={item.candlePattern}
+                                        label={getCandlePatternLabel(item.candlePattern)}
+                                    />
+                                )}
+                                <p className="text-sm leading-relaxed text-gray-300">
+                                    {item.desc}
+                                </p>
+                            </div>
                         </div>
                     ))}
                 </div>
