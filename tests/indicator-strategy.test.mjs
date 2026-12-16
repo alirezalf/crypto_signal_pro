@@ -68,7 +68,6 @@ const config = () => ({
     leverage: 1,
     slippage: 0,
     tradingFees: 0,
-    exchange: 'binance',
     apiSource: 'REST',
     backtestCandles: 300
 });

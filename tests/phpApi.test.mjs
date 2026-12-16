@@ -130,11 +130,25 @@ test('PHP shared-host API preserves authenticated local API behavior', {
             value: { marketSidebar: false, mainContent: true }
         }
     });
+    await request('/api/storage/app_ui', {
+        method: 'POST',
+        methodOverride: 'PATCH',
+        token: memberToken,
+        body: { field: 'strategy', value: 'RSI' }
+    });
+    await request('/api/storage/app_ui', {
+        method: 'POST',
+        methodOverride: 'PATCH',
+        token: memberToken,
+        body: { field: 'timeFrame', value: '1h' }
+    });
     assert.equal((await request('/api/storage/app_ui', { token: memberToken })).data.alertsEnabled, false);
     assert.deepEqual(
         (await request('/api/storage/app_ui', { token: memberToken })).data.dashboardVisibility,
         { marketSidebar: false, mainContent: true }
     );
+    assert.equal((await request('/api/storage/app_ui', { token: memberToken })).data.strategy, 'RSI');
+    assert.equal((await request('/api/storage/app_ui', { token: memberToken })).data.timeFrame, '1h');
 
     await request('/api/admin/password', {
         method: 'POST',

@@ -113,7 +113,7 @@ export const useAppController = () => {
         rsiPeriod: 14, rsiOverbought: 70, rsiOversold: 30, macdFast: 12, macdSlow: 26, macdSignal: 9,
         riskRewardRatio: 2, investmentAmount: 1000, leverage: 10, slippage: 0.05, tradingFees: 0.1,
         riskPerTradePercent: 1,
-        exchange: 'binance', apiSource: 'WebSocket', activeApiId: 'coinmarketcap', backtestCandles: 300,
+        apiSource: 'WebSocket', activeApiId: 'coinmarketcap', backtestCandles: 300,
         calendarApiUrl: DEFAULT_ECONOMIC_CALENDAR_URL,
         calendarApiUrls: [DEFAULT_ECONOMIC_CALENDAR_URL],
         newsPrimaryProvider: DEFAULT_NEWS_PROVIDER_ID,
@@ -179,9 +179,7 @@ export const useAppController = () => {
                     activeApiId: loadedStrategyConfig.customApiUrl
                         ? loadedStrategyConfig.activeApiId
                         : API_PROVIDERS.some(provider => provider.id === loadedStrategyConfig.activeApiId)
-                            ? loadedStrategyConfig.activeApiId === 'binance'
-                                ? 'coinmarketcap'
-                                : loadedStrategyConfig.activeApiId
+                            ? loadedStrategyConfig.activeApiId
                             : 'coinmarketcap',
                     rsiPeriod: Math.max(2, Math.min(100,
                         Number.isInteger(loadedStrategyConfig.rsiPeriod) ? loadedStrategyConfig.rsiPeriod : 14)),

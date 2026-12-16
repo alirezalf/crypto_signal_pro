@@ -22,6 +22,37 @@ interface Alternative {
 
 const MIN_SAMPLE_TRADES = 30;
 
+export const getHoldoutSampleWarning = (tradeCount: number): string | null => {
+    if (tradeCount >= MIN_SAMPLE_TRADES) return null;
+    if (tradeCount === 0) {
+        return 'در ۳۰٪ پایانی تاریخچه معامله‌ای ثبت نشده است؛ برای این بازه نمی‌توان عملکرد خارج از نمونه را ارزیابی کرد.';
+    }
+    return `این بخش فقط ${tradeCount} معامله از حداقل ${MIN_SAMPLE_TRADES} معاملهٔ لازم برای نتیجه‌گیری آماری دارد؛ اعداد زیر صرفاً خلاصهٔ همین نمونهٔ کوچک‌اند، نه نشانهٔ قطع بودن API.`;
+};
+
+export const getBacktestRevision = (
+    coinId: string,
+    candles: Candle[],
+    config?: StrategyConfig,
+    strategy?: StrategyType,
+    weights?: StrategyWeights
+): string => JSON.stringify({
+    coinId,
+    closedCandles: candles.slice(0, -1).map(candle => [
+        candle.time,
+        candle.timestamp,
+        candle.open,
+        candle.high,
+        candle.low,
+        candle.close,
+        candle.volume,
+        candle.dataQuality
+    ]),
+    config,
+    strategy,
+    weights: weights ?? null
+});
+
 const formatEntryPrice = (price: number) => {
     if (price < 0.0001) return price.toFixed(8);
     if (price < 1) return price.toFixed(5);
@@ -42,42 +73,87 @@ const BacktestTab: React.FC<Props> = ({
     const selectedCandlesRef = useRef(selectedCandles);
     selectedCandlesRef.current = selectedCandles;
     const hasUnreliableCandles = selectedCandles.length > 0 && !hasReliableCandleHistory(selectedCandles);
-    const backtestRevision = [
+    const backtestRevision = getBacktestRevision(
         coinId,
-        selectedCandles.length,
-        selectedCandles[selectedCandles.length - 2]?.timestamp ?? '',
-        config?.backtestCandles ?? ''
-    ].join(':');
+        selectedCandles,
+        config,
+        currentStrategy,
+        strategyWeights
+    );
+    const scanInputsRef = useRef({
+        config,
+        currentStrategy,
+        strategyWeights,
+        onStrategyChange,
+        hasUnreliableCandles,
+        totalTrades,
+        winRate,
+        netProfit
+    });
+    scanInputsRef.current = {
+        config,
+        currentStrategy,
+        strategyWeights,
+        onStrategyChange,
+        hasUnreliableCandles,
+        totalTrades,
+        winRate,
+        netProfit
+    };
 
     useEffect(() => {
-        setBestAlternative(null);
-        setHoldoutResult(null);
-        setIsScanning(false);
-
+        const initialInputs = scanInputsRef.current;
         if (
-            selectedCandles.length < 220 ||
-            hasUnreliableCandles ||
-            !config ||
-            !currentStrategy
-        ) return;
+            selectedCandlesRef.current.length < 220 ||
+            initialInputs.hasUnreliableCandles ||
+            !initialInputs.config ||
+            !initialInputs.currentStrategy
+        ) {
+            setHoldoutResult(null);
+            setBestAlternative(null);
+            setIsScanning(false);
+            return;
+        }
+        setIsScanning(true);
 
         const timer = setTimeout(() => {
-            setIsScanning(true);
+            const {
+                config: currentConfig,
+                currentStrategy: activeStrategy,
+                strategyWeights: currentWeights,
+                onStrategyChange: applyStrategy,
+                hasUnreliableCandles: hasInvalidData,
+                totalTrades: currentTotalTrades,
+                winRate: currentWinRate,
+                netProfit: currentNetProfit
+            } = scanInputsRef.current;
             const candlesToTest = selectedCandlesRef.current;
+            if (
+                candlesToTest.length < 220 ||
+                hasInvalidData ||
+                !currentConfig ||
+                !activeStrategy
+            ) {
+                setHoldoutResult(null);
+                setBestAlternative(null);
+                setIsScanning(false);
+                return;
+            }
             const validationStartIndex = Math.floor(candlesToTest.length * 0.7);
             const validation = runBacktest(
                 candlesToTest,
-                currentStrategy,
-                config,
-                strategyWeights,
+                activeStrategy,
+                currentConfig,
+                currentWeights,
                 validationStartIndex
             );
             setHoldoutResult(validation);
             if (
-                totalTrades < MIN_SAMPLE_TRADES ||
-                (winRate >= 50 && netProfit >= 0) ||
-                !onStrategyChange
+                currentTotalTrades < MIN_SAMPLE_TRADES ||
+                (currentWinRate >= 50 && currentNetProfit >= 0) ||
+                !applyStrategy
             ) {
+                setBestAlternative(null);
                 setIsScanning(false);
                 return;
             }
@@ -97,12 +173,12 @@ const BacktestTab: React.FC<Props> = ({
             const trainingCandles = candlesToTest.slice(0, validationStartIndex);
 
             for (const strategy of strategies) {
-                if (strategy === currentStrategy) continue;
+                if (strategy === activeStrategy) continue;
                 const trainingResult = runBacktest(
                     trainingCandles,
                     strategy,
-                    config,
-                    strategyWeights
+                    currentConfig,
+                    currentWeights
                 );
                 if (
                     trainingResult.totalTrades < MIN_SAMPLE_TRADES ||
@@ -113,8 +189,8 @@ const BacktestTab: React.FC<Props> = ({
                 const validationResult = runBacktest(
                     candlesToTest,
                     strategy,
-                    config,
-                    strategyWeights,
+                    currentConfig,
+                    currentWeights,
                     validationStartIndex
                 );
                 if (
@@ -139,10 +215,7 @@ const BacktestTab: React.FC<Props> = ({
         }, 100);
 
         return () => clearTimeout(timer);
-    }, [
-        backtestRevision, config, currentStrategy, hasUnreliableCandles, netProfit,
-        onStrategyChange, selectedCandles.length, strategyWeights, totalTrades, winRate
-    ]);
+    }, [backtestRevision]);
 
     const getAnalysis = () => {
         if (selectedCandles.length > 0 && !hasReliableCandleHistory(selectedCandles)) {
@@ -201,6 +274,9 @@ const BacktestTab: React.FC<Props> = ({
     const formattedProfitFactor = profitFactor === Number.POSITIVE_INFINITY
         ? '∞'
         : Number.isFinite(profitFactor) ? profitFactor.toFixed(2) : '—';
+    const holdoutSampleWarning = holdoutResult
+        ? getHoldoutSampleWarning(holdoutResult.totalTrades)
+        : null;
 
     return (
         <div className="space-y-3 animate-fade-in p-2 flex flex-col h-full overflow-y-auto">
@@ -215,19 +291,22 @@ const BacktestTab: React.FC<Props> = ({
                     </div>
                     {isScanning && !holdoutResult ? (
                         <div className="text-[10px] text-gray-400">Evaluating closed-candle signals…</div>
-                    ) : holdoutResult && holdoutResult.totalTrades < MIN_SAMPLE_TRADES ? (
-                        <div className="text-[10px] text-gray-400">
-                            نمونهٔ بخش اعتبارسنجی کافی نیست: {holdoutResult.totalTrades} از {MIN_SAMPLE_TRADES} معامله. این بخش فقط ۳۰٪ پایانی تاریخچه است و برای نتیجه‌گیری آماری نمونهٔ کافی ندارد.
-                        </div>
                     ) : holdoutResult ? (
-                        <div className="grid grid-cols-4 gap-2 text-[9px] text-gray-400">
-                            <span>{holdoutResult.totalTrades} trades</span>
-                            <span>{holdoutResult.winRate.toFixed(1)}% wins</span>
-                            <span className={holdoutResult.netProfit >= 0 ? 'text-emerald-400' : 'text-rose-400'}>
-                                {holdoutResult.netProfit >= 0 ? '+' : ''}{holdoutResult.netProfit.toFixed(2)}% net
-                            </span>
-                            <span>{holdoutResult.maxDrawdown.toFixed(2)}% drawdown</span>
-                        </div>
+                        <>
+                            <div className="grid grid-cols-4 gap-2 text-[9px] text-gray-400">
+                                <span>{holdoutResult.totalTrades} trades</span>
+                                <span>{holdoutResult.winRate.toFixed(1)}% wins</span>
+                                <span className={holdoutResult.netProfit >= 0 ? 'text-emerald-400' : 'text-rose-400'}>
+                                    {holdoutResult.netProfit >= 0 ? '+' : ''}{holdoutResult.netProfit.toFixed(2)}% net
+                                </span>
+                                <span>{holdoutResult.maxDrawdown.toFixed(2)}% drawdown</span>
+                            </div>
+                            {holdoutSampleWarning && (
+                                <div role="status" className="mt-2 border-t border-violet-500/20 pt-2 text-[10px] leading-relaxed text-amber-200">
+                                    {holdoutSampleWarning}
+                                </div>
+                            )}
+                        </>
                     ) : null}
                 </div>
             )}

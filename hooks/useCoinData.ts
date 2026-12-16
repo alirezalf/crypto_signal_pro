@@ -1,7 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Coin, StrategyConfig } from '../types';
-import { MOCK_COINS } from '../constants/coins';
-import { fetchMarketData, searchCoinsOnAPI } from '../services/api';
+import { fetchMarketData } from '../services/api';
 
 const isCoin = (value: unknown): value is Coin => {
     if (typeof value !== 'object' || value === null) return false;
@@ -46,17 +45,26 @@ const sanitizeCachedCoin = (coin: Coin): Coin => coin.priceSource !== 'live' ? c
     prediction1w: undefined
 };
 
+export const loadCachedLiveCoins = (cachedValue: string | null): Coin[] => {
+    if (!cachedValue) return [];
+    try {
+        const parsed: unknown = JSON.parse(cachedValue);
+        return Array.isArray(parsed)
+            ? parsed.filter(isCoin)
+                .filter(coin => coin.priceSource === 'live')
+                .map(sanitizeCachedCoin)
+            : [];
+    } catch {
+        return [];
+    }
+};
+
 export const useCoinData = (config: StrategyConfig, openTabsRef: React.MutableRefObject<string[]>) => {
-    // Sample assets are kept for non-market startup UI, but Market Overview only renders live data.
     const [marketCoins, setMarketCoins] = useState<Coin[]>(() => {
         try {
-            const cached = localStorage.getItem('marketCoinsCache');
-            const parsed: unknown = cached ? JSON.parse(cached) : null;
-            return Array.isArray(parsed)
-                ? parsed.filter(isCoin).map(sanitizeCachedCoin)
-                : MOCK_COINS;
-        } catch (e) {
-            return MOCK_COINS;
+            return loadCachedLiveCoins(localStorage.getItem('marketCoinsCache'));
+        } catch {
+            return [];
         }
     });
     const [loading, setLoading] = useState(true);
@@ -107,7 +115,9 @@ export const useCoinData = (config: StrategyConfig, openTabsRef: React.MutableRe
                         openTabsRef.current.forEach(tabId => {
                             if (tabId !== 'OVERVIEW' && !mergedList.find(c => c.id === tabId)) {
                                 const hiddenCoin = existingMap.get(tabId);
-                                if (hiddenCoin) mergedList.push(sanitizeCachedCoin(hiddenCoin));
+                                if (hiddenCoin?.priceSource === 'live') {
+                                    mergedList.push(sanitizeCachedCoin(hiddenCoin));
+                                }
                             }
                         });
 

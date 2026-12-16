@@ -48,11 +48,3 @@ export const API_PROVIDERS = [
     }
 ];
 
-export const EXCHANGES = [
-    { id: 'binance', name: 'Binance' },
-    { id: 'kucoin', name: 'KuCoin' },
-    { id: 'bybit', name: 'Bybit' },
-    { id: 'mexc', name: 'MEXC' },
-    { id: 'coinex', name: 'CoinEx' },
-];
-

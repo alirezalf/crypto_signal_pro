@@ -14,7 +14,6 @@ export interface StrategyConfig {
   leverage: number;
   slippage: number; 
   tradingFees: number;
-  exchange: string;
   apiSource: 'REST' | 'WebSocket' | 'Mock';
   activeApiId?: string; 
   customApiUrl?: string;

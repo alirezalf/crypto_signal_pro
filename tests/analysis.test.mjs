@@ -17,6 +17,8 @@ let analyzeMarket;
 let getSignalTypeFromScore;
 let RiskCalculator;
 let BacktestTab;
+let getHoldoutSampleWarning;
+let getBacktestRevision;
 let StrategyTracerModal;
 let OrderBook;
 let CoinListItem;
@@ -61,6 +63,7 @@ let ApiSettings;
 let AppLayout;
 let DashboardHeader;
 let StrategyToolbar;
+let loadCachedLiveCoins;
 let fetchCandleHistory;
 let fetchEconomicEvents;
 let fetchCryptoNews;
@@ -110,6 +113,7 @@ before(async () => {
     ({ default: AppLayout } = await server.ssrLoadModule('/components/layout/AppLayout.tsx'));
     ({ default: DashboardHeader } = await server.ssrLoadModule('/components/DashboardHeader.tsx'));
     ({ default: StrategyToolbar } = await server.ssrLoadModule('/components/StrategyToolbar.tsx'));
+    ({ loadCachedLiveCoins } = await server.ssrLoadModule('/hooks/useCoinData.ts'));
     ({ default: GlossaryModal } = await server.ssrLoadModule('/components/GlossaryModal.tsx'));
     ({ default: ActiveSignalsTab, getSignalsForListTab } =
         await server.ssrLoadModule('/components/signal-panel/ActiveSignalsTab.tsx'));
@@ -131,7 +135,8 @@ before(async () => {
     } = await server.ssrLoadModule('/services/internalLearning.ts'));
     ({ getSignalTransition } = await server.ssrLoadModule('/services/signalTracking.ts'));
     ({ default: RiskCalculator } = await server.ssrLoadModule('/components/RiskCalculator.tsx'));
-    ({ default: BacktestTab } = await server.ssrLoadModule('/components/signal-panel/BacktestTab.tsx'));
+    ({ default: BacktestTab, getHoldoutSampleWarning, getBacktestRevision } =
+        await server.ssrLoadModule('/components/signal-panel/BacktestTab.tsx'));
     ({ default: StrategyTracerModal } = await server.ssrLoadModule('/components/StrategyTracerModal.tsx'));
     ({ default: OrderBook } = await server.ssrLoadModule('/components/OrderBook.tsx'));
     ({ default: CoinListItem } = await server.ssrLoadModule('/components/sidebar/CoinListItem.tsx'));
@@ -169,8 +174,8 @@ const config = () => ({
     leverage: 10,
     slippage: 0.05,
     tradingFees: 0.1,
-    exchange: 'binance',
     apiSource: 'REST',
+    activeApiId: 'coinmarketcap',
     backtestCandles: 300
 });
 
@@ -1489,7 +1494,7 @@ test('dashboard header pins the icon-only Market Overview tab and keeps controls
     assert.doesNotMatch(html, />Auto Track OFF</);
 });
 
-test('strategy toolbar places compact exchange and strategy controls together', () => {
+test('strategy toolbar places the selected market provider and strategy controls together', () => {
     const html = renderToStaticMarkup(createElement(StrategyToolbar, {
         config: config(),
         setConfig: () => {},
@@ -1504,10 +1509,13 @@ test('strategy toolbar places compact exchange and strategy controls together', 
         setStrategy: () => {}
     }));
 
-    assert.match(html, /aria-label="انتخاب صرافی"/);
+    assert.match(html, /aria-label="منبع ترجیحی فهرست بازار"/);
     assert.match(html, /aria-label="انتخاب استراتژی"/);
-    assert.match(html, /آخرین دریافت فهرست بازار از CoinMarketCap Public تازه است/);
+    assert.match(html, /آخرین منبع واقعی: CoinMarketCap Public/);
+    assert.match(html, /CoinMarketCap Public/);
+    assert.match(html, />CMC</);
     assert.match(html, /<option class="bg-gray-900 text-gray-100"/);
+    assert.match(html, /وب‌سوکت زنده فعلاً Binance است/);
     assert.doesNotMatch(html, /WebSocket/);
     assert.doesNotMatch(html, /Auto Track/);
 });
@@ -1528,8 +1536,71 @@ test('market status indicator turns stale rather than claiming the selected exch
     }));
 
     assert.match(html, /bg-red-500/);
-    assert.match(html, /دادهٔ تازهٔ بازار دریافت نشده/);
+    assert.match(html, /هنوز دادهٔ تازه‌ای دریافت نشده است/);
     assert.doesNotMatch(html, /صرافی در دسترس/);
+});
+
+test('homepage data-source selector matches the configured market API provider', () => {
+    const renderSource = activeApiId => renderToStaticMarkup(createElement(StrategyToolbar, {
+        config: { ...config(), activeApiId },
+        setConfig: () => {},
+        marketCoins: [],
+        strategy: StrategyType.HYBRID,
+        setStrategy: () => {}
+    }));
+
+    const cmcHtml = renderSource('coinmarketcap');
+    assert.match(cmcHtml, /aria-label="منبع ترجیحی فهرست بازار"/);
+    assert.match(cmcHtml, /<option value="coinmarketcap" class="bg-gray-900 text-white" selected="">CoinMarketCap Public<\/option>/);
+
+    const binanceHtml = renderSource('binance');
+    assert.match(binanceHtml, /<option value="binance" class="bg-gray-900 text-white" selected="">Binance Spot<\/option>/);
+});
+
+test('homepage identifies the actual fallback market provider separately from the preferred provider', () => {
+    const html = renderToStaticMarkup(createElement(StrategyToolbar, {
+        config: { ...config(), activeApiId: 'coinmarketcap' },
+        setConfig: () => {},
+        marketCoins: [{
+            id: 'BTCUSDT',
+            symbol: 'BTCUSDT',
+            priceSource: 'live',
+            priceUpdatedAt: Date.now(),
+            marketDataProvider: 'binance'
+        }],
+        strategy: StrategyType.HYBRID,
+        setStrategy: () => {}
+    }));
+
+    assert.match(html, /منبع ترجیحی فهرست بازار: CoinMarketCap Public/);
+    assert.match(html, /آخرین منبع واقعی: Binance Spot/);
+    assert.match(html, /ممکن است منبع جایگزین یا پاسخ قبلی باشد/);
+    assert.match(html, />BIN</);
+});
+
+test('cached market list never restores sample or simulated coins as real market data', () => {
+    const mockCoin = {
+        id: 'BTC',
+        symbol: 'BTCUSDT',
+        name: 'Bitcoin',
+        currentPrice: 64230,
+        change24h: 2.4,
+        history: [64000, 64230],
+        priceSource: 'mock',
+        historySource: 'mock'
+    };
+    const liveCoin = {
+        ...mockCoin,
+        id: 'BTCUSDT',
+        priceSource: 'live',
+        historySource: 'live',
+        priceUpdatedAt: Date.now(),
+        marketDataProvider: 'coinmarketcap'
+    };
+
+    assert.deepEqual(loadCachedLiveCoins(null), []);
+    assert.deepEqual(loadCachedLiveCoins(JSON.stringify([mockCoin])), []);
+    assert.deepEqual(loadCachedLiveCoins(JSON.stringify([mockCoin, liveCoin])).map(coin => coin.id), ['BTCUSDT']);
 });
 
 test('active signals separates active and terminal history and keeps delete actions', () => {
@@ -1973,6 +2044,37 @@ test('backtest distinguishes missing candle history from a low number of strateg
     assert.match(markup, /دادهٔ تاریخی موجود است \(220 کندل\)/);
     assert.match(markup, /فقط 5 معامله از حداقل 30 معامله/);
     assert.match(markup, /این کمبود به معنی قطع بودن API نیست/);
+});
+
+test('walk-forward holdout keeps descriptive metrics available below the 30-trade threshold', () => {
+    assert.match(getHoldoutSampleWarning(8), /فقط 8 معامله/);
+    assert.match(getHoldoutSampleWarning(8), /نه نشانهٔ قطع بودن API/);
+    assert.match(getHoldoutSampleWarning(0), /معامله‌ای ثبت نشده است/);
+    assert.equal(getHoldoutSampleWarning(30), null);
+});
+
+test('backtest refresh key ignores forming-candle ticks but detects closed-history changes', () => {
+    const candles = createCandles(220);
+    const initialRevision = getBacktestRevision(
+        'BTCUSDT',
+        candles,
+        { ...config() },
+        StrategyType.RSI
+    );
+    const formingUpdate = candles.map(candle => ({ ...candle }));
+    formingUpdate[formingUpdate.length - 1].close += 0.1;
+
+    assert.equal(
+        getBacktestRevision('BTCUSDT', formingUpdate, { ...config() }, StrategyType.RSI),
+        initialRevision
+    );
+
+    const closedUpdate = candles.map(candle => ({ ...candle }));
+    closedUpdate[closedUpdate.length - 2].close += 0.1;
+    assert.notEqual(
+        getBacktestRevision('BTCUSDT', closedUpdate, { ...config() }, StrategyType.RSI),
+        initialRevision
+    );
 });
 
 test('strategy tracer title is prominent red text', () => {

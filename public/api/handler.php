@@ -7,7 +7,10 @@ error_reporting(E_ALL);
 const SESSION_TTL_MS = 2592000000;
 const MAX_BODY_BYTES = 5242880;
 const STORAGE_KEYS = ['app_config', 'app_ui', 'signals', 'weights', 'forecasts', 'learning'];
-const UI_FIELDS = ['activeTabs', 'chartSettings', 'autoSignalEnabled', 'alertsEnabled', 'dashboardVisibility'];
+const UI_FIELDS = [
+    'activeTabs', 'chartSettings', 'autoSignalEnabled', 'alertsEnabled',
+    'strategy', 'timeFrame', 'dashboardVisibility'
+];
 
 class ApiError extends RuntimeException
 {
